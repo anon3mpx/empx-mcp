@@ -1,0 +1,37 @@
+{
+  "name": "empx-mcp",
+  "version": "0.1.0",
+  "description": "MCP server exposing EmpX's cross-chain aggregator to AI agents (Claude Code, Codex, any MCP-aware host)",
+  "type": "commonjs",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "files": [
+    "dist/**/*",
+    "docs/SPEC-001-empx-mcp-v1.md",
+    "To-Do.md"
+  ],
+  "bin": {
+    "empx-mcp": "dist/cli.js"
+  },
+  "scripts": {
+    "clean": "node -e \"require('node:fs').rmSync('dist', { recursive: true, force: true })\"",
+    "build": "tsc",
+    "typecheck": "tsc --noEmit",
+    "typecheck:test": "tsc --noEmit -p tsconfig.test.json",
+    "test": "npm run clean && npm run typecheck:test && npm run build && node --import tsx --test \"src/**/*.test.ts\"",
+    "start": "node dist/cli.js"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.30.0",
+    "empx-swap-sdk": "^2.4.0",
+    "ethers": "^6.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "tsx": "^4.20.0",
+    "typescript": "^5.6.0"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
