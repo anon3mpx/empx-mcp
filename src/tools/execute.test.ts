@@ -4,7 +4,7 @@ import test from 'node:test';
 import { handleExecute } from './execute.js';
 import { installFetchRecorder, testConfig } from '../testUtils.js';
 
-test('same-chain execute uses Ruflo Partner API so quota and policy checks apply', async () => {
+test('same-chain execute uses cross-chain Partner API so quota and policy checks apply', async () => {
   const calls = installFetchRecorder();
 
   await handleExecute(testConfig({ agentId: 'agent-1' }), {

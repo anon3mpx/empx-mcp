@@ -40,7 +40,7 @@ export async function handleQuote(config: EmpxMcpConfig, args: Record<string, un
 }
 
 /** simulate -- POST /simulate. Same request shape as quote, plus optional
- *  agentId so Ruflo can return a read-only policyCheck without reserving
+ *  agentId so cross-chain can return a read-only policyCheck without reserving
  *  spend. */
 export async function handleSimulate(config: EmpxMcpConfig, args: Record<string, unknown>) {
   return partnerApiPost(config, '/simulate', withAgentId(toQuoteRequestBody(args), config));

@@ -1,6 +1,6 @@
 // src/toolSchemas.ts
 //
-// Adapted from Ruflo's agent-facing tool surface for MCP. Keep this file
+// Adapted from cross-chain's agent-facing tool surface for MCP. Keep this file
 // aligned with the current Partner API contract rather than blindly copying
 // older handoff schemas.
 // registerSolver is deliberately excluded (spec Sec4: its schema doesn't
@@ -69,7 +69,7 @@ export const TOOL_SCHEMAS: Record<string, EmpxToolSchema> = {
     name: 'execute',
     description:
       'UNIFIED entry point. Auto-routes: if from.chainId === to.chainId, builds single-chain ' +
-      'swap calldata via Ruflo Partner API; otherwise opens a cross-chain intent via the EMPX ' +
+      'swap calldata via cross-chain Partner API; otherwise opens a cross-chain intent via the EMPX ' +
       'VPS. Returns either { tradeInfo, calldata, swapType } (single-chain) or { quote, ' +
       'integration } (cross-chain). DO NOT execute the returned calldata from the agent — ' +
       'return it to the signer.',

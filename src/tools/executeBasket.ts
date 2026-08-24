@@ -30,7 +30,7 @@ interface BasketRetryArgs {
 
 /** executeBasket plans a previously quoted basket through the production
  *  basketId route. It deliberately does not forward replacement basket
- *  payloads; Ruflo only plans persisted, unexpired basket quotes. */
+ *  payloads; cross-chain only plans persisted, unexpired basket quotes. */
 export async function handleExecuteBasket(config: EmpxMcpConfig, args: Record<string, unknown>) {
   const a = args as unknown as ExecuteBasketArgs;
   assertString(a.basketId, 'basketId');

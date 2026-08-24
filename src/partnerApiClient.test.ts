@@ -4,7 +4,7 @@ import test from 'node:test';
 import { partnerApiPost } from './partnerApiClient.js';
 import { installFetchRecorder, testConfig } from './testUtils.js';
 
-test('partnerApiPost targets the versioned Ruflo Partner API and forwards extra headers', async () => {
+test('partnerApiPost targets the versioned cross-chain Partner API and forwards extra headers', async () => {
   const calls = installFetchRecorder();
 
   await partnerApiPost(
