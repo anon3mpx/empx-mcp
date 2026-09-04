@@ -13,7 +13,7 @@ basket lifecycle state stay centralized in the backend.
 - Transport: stdio
 - Runtime: Node.js 18+
 - Backend contract: cross-chain Partner API `/partner/v1`
-- Positions support: deferred until `empx-swap-sdk` publishes positions discovery
+- Positions support: local `empx-swap-sdk@2.5.0` `getWalletPositionsAcrossChains` (SQD chains)
 - Basket support: MCP routes are ready, but target cross-chain environments must have the
   Partner basket endpoints enabled
 
@@ -98,12 +98,11 @@ use cross-chain's Partner API and rely on backend RPC configuration.
 | `erc7683Resolve` | `POST /partner/v1/erc7683/resolve`. |
 | `erc7683Open` | `POST /partner/v1/erc7683/open`. |
 | `scanWallet` | `POST /partner/v1/wallet/scan`. |
+| `getPositions` | Local `empx-swap-sdk/positions/sqd` (`getWalletPositionsAcrossChains`). Uses `EMPX_RPC_MODE`. |
 | `createBurnerWallet` | Local `empx-swap-sdk` helper. No backend call. |
 
 ## Deferred
 
-- `getPositions` is intentionally not exposed yet. Positions discovery belongs in
-  `empx-swap-sdk`; see [To-Do.md](./To-Do.md).
 - Partner basket tools require a target cross-chain deployment where the basket Partner
   API is enabled. The MCP routes are ready for that contract.
 - Agent policy mutation is not exposed as an agent tool. Policy writes remain a

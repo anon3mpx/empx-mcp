@@ -8,6 +8,7 @@
 //
 // Shared `from`/`to` schemas are inlined under each MCP tool because each
 // tool's inputSchema is sent as an independent JSON Schema document.
+import { SQD_POSITION_CHAIN_IDS } from 'empx-swap-sdk/positions/sqd';
 import type { EmpxToolSchema } from './toMcpTool.js';
 
 const addressSchema = {
@@ -253,6 +254,24 @@ export const TOOL_SCHEMAS: Record<string, EmpxToolSchema> = {
       'cross-chain path, or returns single-chain calldata directly when src=dst. Same ' +
       'orderDataJson shape as erc7683Resolve.',
     inputSchema: { type: 'object', properties: { orderDataJson: { type: 'object' } } },
+  },
+
+  getPositions: {
+    name: 'getPositions',
+    description:
+      'Read-only DeFi position discovery for a wallet via empx-swap-sdk/positions/sqd ' +
+      '(SQD transfer history + on-chain adapters). Local SDK call using EMPX_RPC_MODE; ' +
+      'not a Partner API route. Does not sign or broadcast. Supported chainIds: ' +
+      `${SQD_POSITION_CHAIN_IDS.join(', ')}. Ethereum (1) requires ` +
+      'EMPX_RPC_MODE=private or x402. private/x402 accept exactly one chainId.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        wallet: addressSchema,
+        chainIds: { type: 'array', items: chainIdSchema, minItems: 1, maxItems: 5 },
+      },
+      required: ['wallet', 'chainIds'],
+    },
   },
 
   scanWallet: {

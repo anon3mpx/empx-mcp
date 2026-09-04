@@ -3,8 +3,8 @@ import test from 'node:test';
 
 import { TOOL_SCHEMAS } from './toolSchemas.js';
 
-test('active MCP tool surface excludes getPositions until empx-swap-sdk publishes it', () => {
-  assert.equal(Object.prototype.hasOwnProperty.call(TOOL_SCHEMAS, 'getPositions'), false);
+test('active MCP tool surface includes getPositions', () => {
+  assert.equal(Object.prototype.hasOwnProperty.call(TOOL_SCHEMAS, 'getPositions'), true);
 });
 
 test('active MCP tool surface includes production basket lifecycle tools', () => {

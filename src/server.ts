@@ -19,6 +19,7 @@ import {
 } from './tools/executeBasket.js';
 import { handleErc7683Resolve, handleErc7683Open } from './tools/erc7683.js';
 import { handleCreateBurnerWallet } from './tools/createBurnerWallet.js';
+import { handleGetPositions } from './tools/getPositions.js';
 
 export function createEmpxMcpServer(config: EmpxMcpConfig): Server {
   const server = new Server(
@@ -61,6 +62,7 @@ async function dispatch(name: string, args: Record<string, unknown>, config: Emp
     case 'erc7683Resolve': return handleErc7683Resolve(config, args);
     case 'erc7683Open': return handleErc7683Open(config, args);
     case 'scanWallet': return handleScanWallet(config, args);
+    case 'getPositions': return handleGetPositions(config, args);
     case 'createBurnerWallet': return handleCreateBurnerWallet(config, args);
     default: throw new Error(`Unknown tool: ${name}`);
   }
