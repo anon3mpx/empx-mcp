@@ -56,10 +56,21 @@ export async function handleStatus(config: EmpxMcpConfig, args: Record<string, u
   return partnerApiGet(config, `/intent/${intentId}`);
 }
 
+/** Works around a real upstream crash, verified live 2026-09-01.
+ *
+ *  `BasketQuoteEngine` dereferences `basket.constraints.slippageBps` at FOUR
+ *  sites with `?? 50` on the inner field but NO guard on `constraints` itself.
+ *  The agent tool schema lists `constraints` as optional, so an agent following
+ *  the schema exactly gets a 500. Substituting `{}` is faithful: every read is
+ *  already `?? <default>`. Remove this shim once upstream optional-chains. */
+export function withBasketConstraints(body: Record<string, unknown>): Record<string, unknown> {
+  return body.constraints ? body : { ...body, constraints: {} };
+}
+
 /** basket -- POST /basket/quote. Quote-only, no calldata, no policy check
  *  needed (nothing spends money on a quote). */
 export async function handleBasket(config: EmpxMcpConfig, args: Record<string, unknown>) {
-  return partnerApiPost(config, '/basket/quote', withAgentId(args, config));
+  return partnerApiPost(config, '/basket/quote', withBasketConstraints(withAgentId(args, config)));
 }
 
 /** scanWallet -- POST /wallet/scan. Read-only. */

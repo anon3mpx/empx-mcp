@@ -82,24 +82,33 @@ use cross-chain's Partner API and rely on backend RPC configuration.
 
 ## Active Tools
 
+Partner API tools go through cross-chain `/partner/v1` (quota + AgentPolicyGuard where the backend enforces them). Local SDK helpers do not.
+
 | Tool | Backend |
 |---|---|
-| `execute` | Same-chain: `POST /partner/v1/swap-single-chain`; cross-chain: `POST /partner/v1/quote` then `POST /partner/v1/quote/select`. |
-| `quote` | `POST /partner/v1/quote`. |
-| `simulate` | `POST /partner/v1/simulate`, with optional `agentId` for read-only policy checks. |
-| `status` | `GET /partner/v1/intent/:id`. |
-| `basket` | `POST /partner/v1/basket/quote`. |
-| `multiswap` | Convenience wrapper over `POST /partner/v1/basket/quote`. |
-| `executeBasket` | `POST /partner/v1/basket/:basketId/plan` with `Idempotency-Key`. |
-| `basketCapabilities` | `GET /partner/v1/basket/capabilities`. |
-| `basketStatus` | `GET /partner/v1/basket/:basketId/status`. |
-| `basketLegSubmitted` | `POST /partner/v1/basket/:basketId/legs/:legId/submitted`. |
-| `basketLegRetry` | `POST /partner/v1/basket/:basketId/legs/:legId/retry`. |
-| `erc7683Resolve` | `POST /partner/v1/erc7683/resolve`. |
-| `erc7683Open` | `POST /partner/v1/erc7683/open`. |
-| `scanWallet` | `POST /partner/v1/wallet/scan`. |
+| `execute` | Partner API. Same-chain: `POST /partner/v1/swap-single-chain`; cross-chain: `POST /partner/v1/quote` then `POST /partner/v1/quote/select`. Not a local SDK swap. |
+| `quote` | Partner API `POST /partner/v1/quote`. |
+| `simulate` | Partner API `POST /partner/v1/simulate`, with optional `agentId` for read-only policy checks. |
+| `status` | Partner API `GET /partner/v1/intent/:id`. |
+| `basket` | Partner API `POST /partner/v1/basket/quote`. |
+| `multiswap` | Partner API convenience wrapper over `POST /partner/v1/basket/quote`. |
+| `executeBasket` | Partner API `POST /partner/v1/basket/:basketId/plan` with `Idempotency-Key`. |
+| `basketCapabilities` | Partner API `GET /partner/v1/basket/capabilities`. |
+| `basketStatus` | Partner API `GET /partner/v1/basket/:basketId/status`. |
+| `basketLegSubmitted` | Partner API `POST /partner/v1/basket/:basketId/legs/:legId/submitted`. |
+| `basketLegRetry` | Partner API `POST /partner/v1/basket/:basketId/legs/:legId/retry`. |
+| `erc7683Resolve` | Partner API `POST /partner/v1/erc7683/resolve`. |
+| `erc7683Open` | Partner API `POST /partner/v1/erc7683/open`. |
+| `scanWallet` | Partner API `POST /partner/v1/wallet/scan`. |
+| `submitIntentAction` | Public StatusAPI `POST /intent/:id/:action` (signature auth, no `x-api-key`). |
 | `getPositions` | Local `empx-swap-sdk/positions/sqd` (`getWalletPositionsAcrossChains`). Uses `EMPX_RPC_MODE`. |
 | `createBurnerWallet` | Local `empx-swap-sdk` helper. No backend call. |
+| `findTokens` / `listChains` | Local SDK discovery. Skips Partner quota/policy. |
+| `getPriceImpact` | Local SDK quotes. Skips Partner quota/policy. |
+| `prepareWalletSwap` | Local SDK execution plan (approval + swap). Skips Partner quota/policy. Use `execute` for the policy-aware same-chain path. |
+| `prepareSwap` / `swap` / `checkAllowance` / `getApprovalCalldata` / `getApprovalCalldataForAmount` | Local SDK helpers. Skips Partner quota/policy. |
+| `getSupportedChains` / `getWalletBalance` / `getTokenPriceUSD` / `getQuoteUSD` / `getMultipleTokenPricesUSD` / `getTradeInfo` / `estimateAffiliateEarning` / `getTokenDecimals` / `getTokenSymbol` | Local SDK reads. |
+| `buildIntentActionMessage` | Local message builder for StatusAPI signed actions. |
 
 ## Deferred
 
