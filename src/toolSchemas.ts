@@ -123,7 +123,11 @@ const CROSS_TOOLS: Record<string, EmpxToolSchema> = {
         from: fromSchema,
         to: toSchema,
         wallet: { ...addressSchema, description: 'User EVM source-chain wallet.' },
-        slippageBps: slippageBpsSchema,
+        slippageBps: {
+          ...slippageBpsSchema,
+          description:
+            'Same-chain only. Cross-chain execute rejects this field because Partner API /quote does not consume it.',
+        },
         urgency: { type: 'string', enum: ['fast', 'normal', 'patient'], default: 'normal' },
         refundAddress: addressSchema,
         routing: { type: 'string', enum: ['hop', 'auto', 'split'], default: 'auto' },

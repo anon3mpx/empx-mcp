@@ -13,6 +13,7 @@
 import { getAddress } from 'ethers';
 import { randomBytes } from 'node:crypto';
 import type { EmpxMcpConfig } from '../config.js';
+import { fetchWithDeadline } from '../partnerApiClient.js';
 
 export type IntentAction = 'submitted' | 'cancel' | 'refund';
 
@@ -143,14 +144,20 @@ export async function handleSubmitIntentAction(
   }
 
   const url = `${config.apiBaseUrl.replace(/\/+$/, '')}/intent/${intentId}/${action}`;
-  const res = await fetch(url, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-  });
-  const json = await res.json().catch(() => ({}));
-  if (!res.ok) {
-    throw new Error(`intent ${action} failed (${res.status}): ${JSON.stringify(json)}`);
-  }
-  return json;
+  return fetchWithDeadline(
+    url,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    },
+    async (res) => {
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(`intent ${action} failed (${res.status}): ${JSON.stringify(json)}`);
+      }
+      return json;
+    },
+    config.httpTimeoutMs,
+  );
 }

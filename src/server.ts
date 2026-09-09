@@ -8,6 +8,7 @@ import type { EmpxMcpConfig } from './config.js';
 import { toMcpTool, isMcpObjectSchema } from './toMcpTool.js';
 import { TOOL_SCHEMAS } from './toolSchemas.js';
 import { withRpcRetry, explainRpcError } from './rpcRetry.js';
+import { runWithAbortSignal } from './partnerApiClient.js';
 import { handleQuote, handleSimulate, handleStatus, handleBasket, handleScanWallet } from './tools/simpleTools.js';
 import { handleExecute } from './tools/execute.js';
 import { handleMultiswap } from './tools/multiswap.js';
@@ -52,11 +53,11 @@ export function createEmpxMcpServer(config: EmpxMcpConfig): Server {
     tools: Object.values(TOOL_SCHEMAS).map(toMcpTool),
   }));
 
-  server.setRequestHandler(CallToolRequestSchema, async (request) => {
+  server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
     const { name, arguments: args } = request.params;
     const a = (args ?? {}) as Record<string, unknown>;
     try {
-      const result = await dispatch(name, a, config);
+      const result = await runWithAbortSignal(extra.signal, () => dispatch(name, a, config));
       const text = stringify(result);
       const declared = TOOL_SCHEMAS[name]?.outputSchema;
       const structured =

@@ -36,6 +36,14 @@ export async function handleExecute(config: EmpxMcpConfig, args: Record<string, 
     }, config));
   }
 
+  if (typeof a.slippageBps === 'number') {
+    throw new Error(
+      'execute: slippageBps is not supported for cross-chain quotes. ' +
+      'Partner API /quote does not consume it, so the value would be silently ignored. ' +
+      'Omit slippageBps, or use same-chain execute.',
+    );
+  }
+
   const quoteResult = await partnerApiPost(config, '/quote', {
     tokenIn: a.from.token,
     tokenOut: a.to.token,

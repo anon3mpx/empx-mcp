@@ -7,8 +7,7 @@
   "types": "dist/index.d.ts",
   "files": [
     "dist/**/*",
-    "docs/SPEC-001-empx-mcp-v1.md",
-    "To-Do.md"
+    "docs/SPEC-001-empx-mcp-v1.md"
   ],
   "bin": {
     "empx-mcp": "dist/cli.js"
@@ -16,6 +15,7 @@
   "scripts": {
     "clean": "node -e \"require('node:fs').rmSync('dist', { recursive: true, force: true })\"",
     "build": "tsc",
+    "prepack": "npm run build",
     "typecheck": "tsc --noEmit",
     "typecheck:test": "tsc --noEmit -p tsconfig.test.json",
     "test": "npm run clean && npm run typecheck:test && npm run build && node --import tsx --test \"src/**/*.test.ts\"",
@@ -33,5 +33,9 @@
   },
   "engines": {
     "node": ">=18"
+  },
+  "overrides": {
+    "fast-uri": "3.1.7",
+    "qs": "6.16.0"
   }
 }

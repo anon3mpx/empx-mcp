@@ -11,6 +11,7 @@ export interface EmpxMcpConfig {
   x402Endpoint?: string;
   x402PaymentKey?: string;
   x402MaxPaymentPerCallRaw?: bigint;
+  httpTimeoutMs: number;
 }
 
 /** Reads EMPX_API_KEY (required), EMPX_AGENT_ID (optional), EMPX_API_URL
@@ -69,5 +70,15 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): EmpxMcpConfig 
     x402MaxPaymentPerCallRaw: env.EMPX_X402_MAX_PAYMENT_PER_CALL_RAW
       ? BigInt(env.EMPX_X402_MAX_PAYMENT_PER_CALL_RAW)
       : undefined,
+    httpTimeoutMs: parseHttpTimeoutMs(env.EMPX_HTTP_TIMEOUT_MS),
   };
+}
+
+function parseHttpTimeoutMs(raw: string | undefined): number {
+  if (!raw) return 30_000;
+  const n = Number(raw);
+  if (!Number.isInteger(n) || n <= 0) {
+    throw new Error('EMPX_HTTP_TIMEOUT_MS must be a positive integer (milliseconds).');
+  }
+  return n;
 }

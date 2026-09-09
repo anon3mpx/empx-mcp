@@ -1,5 +1,14 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import type { EmpxMcpConfig } from './config.js';
 import { authHeaders } from './auth.js';
+
+export const DEFAULT_HTTP_TIMEOUT_MS = 30_000;
+
+const requestAbort = new AsyncLocalStorage<AbortSignal>();
+
+export function runWithAbortSignal<T>(signal: AbortSignal, fn: () => Promise<T>): Promise<T> {
+  return requestAbort.run(signal, fn);
+}
 
 export class PartnerApiError extends Error {
   constructor(public readonly status: number, public readonly body: unknown) {
@@ -42,6 +51,60 @@ async function readBody(res: Response, url: string): Promise<unknown> {
   throw new PartnerApiError(res.status, parsed);
 }
 
+export async function fetchWithDeadline<T>(
+  url: string,
+  init: RequestInit,
+  consume: (res: Response) => Promise<T>,
+  timeoutMs: number = DEFAULT_HTTP_TIMEOUT_MS,
+): Promise<T> {
+  const parent = requestAbort.getStore();
+  const ctrl = new AbortController();
+  const listeners: Array<() => void> = [];
+  const onParentAbort = () => ctrl.abort();
+  if (parent) {
+    if (parent.aborted) ctrl.abort();
+    else {
+      parent.addEventListener('abort', onParentAbort, { once: true });
+      listeners.push(() => parent.removeEventListener('abort', onParentAbort));
+    }
+  }
+
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const work = fetch(url, { ...init, signal: ctrl.signal })
+      .then((res) => consume(res))
+      .catch((err: unknown) => {
+        if (parent?.aborted) throw new Error(`Request cancelled: ${url}`);
+        if (ctrl.signal.aborted) throw new Error(`Request timed out after ${timeoutMs}ms: ${url}`);
+        throw err;
+      });
+    const timeoutPromise = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => {
+        ctrl.abort();
+        reject(new Error(`Request timed out after ${timeoutMs}ms: ${url}`));
+      }, timeoutMs);
+    });
+    const cancelPromise = parent
+      ? new Promise<never>((_, reject) => {
+          const fail = () => reject(new Error(`Request cancelled: ${url}`));
+          if (parent.aborted) fail();
+          else {
+            parent.addEventListener('abort', fail, { once: true });
+            listeners.push(() => parent.removeEventListener('abort', fail));
+          }
+        })
+      : undefined;
+    return await Promise.race([
+      work,
+      timeoutPromise,
+      ...(cancelPromise ? [cancelPromise] : []),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+    for (const off of listeners) off();
+  }
+}
+
 export async function partnerApiPost(
   config: EmpxMcpConfig,
   path: string,
@@ -49,12 +112,16 @@ export async function partnerApiPost(
   headers: Record<string, string> = {},
 ): Promise<unknown> {
   const url = partnerApiUrl(config, path);
-  const res = await fetch(url, {
-    method: 'POST',
-    headers: { ...authHeaders(config), ...headers },
-    body: JSON.stringify(body),
-  });
-  return readBody(res, url);
+  return fetchWithDeadline(
+    url,
+    {
+      method: 'POST',
+      headers: { ...authHeaders(config), ...headers },
+      body: JSON.stringify(body),
+    },
+    (res) => readBody(res, url),
+    config.httpTimeoutMs,
+  );
 }
 
 export async function partnerApiGet(
@@ -63,11 +130,15 @@ export async function partnerApiGet(
   headers: Record<string, string> = {},
 ): Promise<unknown> {
   const url = partnerApiUrl(config, path);
-  const res = await fetch(url, {
-    method: 'GET',
-    headers: { ...authHeaders(config), ...headers },
-  });
-  return readBody(res, url);
+  return fetchWithDeadline(
+    url,
+    {
+      method: 'GET',
+      headers: { ...authHeaders(config), ...headers },
+    },
+    (res) => readBody(res, url),
+    config.httpTimeoutMs,
+  );
 }
 
 function partnerApiUrl(config: EmpxMcpConfig, path: string): string {

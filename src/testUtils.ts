@@ -11,6 +11,7 @@ export function testConfig(overrides: Partial<EmpxMcpConfig> = {}): EmpxMcpConfi
     apiKey: 'cross-chain_test',
     apiBaseUrl: 'https://partners.example',
     rpcMode: 'public',
+    httpTimeoutMs: 30_000,
     ...overrides,
   };
 }

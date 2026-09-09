@@ -76,6 +76,7 @@ For local unpublished usage, point the MCP client command at the built CLI:
 | `EMPX_X402_ENDPOINT` | When `x402` | x402 RPC endpoint. |
 | `EMPX_X402_PAYMENT_KEY` | When `x402` | Payment wallet private key for x402 RPC. |
 | `EMPX_X402_MAX_PAYMENT_PER_CALL_RAW` | No | Optional per-call x402 payment cap in raw units. |
+| `EMPX_HTTP_TIMEOUT_MS` | No | Deadline for Partner API and StatusAPI HTTP calls. Defaults to `30000`. MCP cancellation aborts in-flight fetches. |
 
 `EMPX_RPC_MODE` affects local SDK-backed helpers only. Transaction-bearing tools
 use cross-chain's Partner API and rely on backend RPC configuration.
@@ -134,8 +135,9 @@ npm outdated --omit=dev
 npm pack --dry-run
 ```
 
-`npm pack --dry-run` should include production `dist` files, this README, the
-spec, `To-Do.md`, and package metadata. Source tests should not be published.
+`npm pack --dry-run` runs `prepack` (`npm run build`) and should include
+production `dist` files (including `dist/cli.js`), this README, the spec, and
+package metadata. Source tests should not be published.
 
 ## Design Notes
 
