@@ -39,7 +39,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): EmpxMcpConfig 
   if (!apiKey) {
     throw new Error(
       'EMPX_API_KEY is required. Set it in your MCP client config, e.g.:\n' +
-      '  { "mcpServers": { "empx": { "env": { "EMPX_API_KEY": "cross-chain_..." } } } }'
+      '  { "mcpServers": { "empx": { "env": { "EMPX_API_KEY": "empx_..." } } } }'
     );
   }
 

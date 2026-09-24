@@ -19,14 +19,7 @@ basket lifecycle state stay centralized in the backend.
 
 ## Install
 
-For local development:
-
-```bash
-npm install
-npm run build
-```
-
-For MCP clients after publish:
+Add the server to your MCP client config:
 
 ```json
 {
@@ -35,28 +28,10 @@ For MCP clients after publish:
       "command": "npx",
       "args": ["-y", "empx-mcp"],
       "env": {
-        "EMPX_API_KEY": "cross-chain_...",
+        "EMPX_API_KEY": "empx_...",
         "EMPX_AGENT_ID": "agent-name",
         "EMPX_RPC_MODE": "private",
         "EMPX_RPC_URL": "https://your-rpc.example"
-      }
-    }
-  }
-}
-```
-
-For local unpublished usage, point the MCP client command at the built CLI:
-
-```json
-{
-  "mcpServers": {
-    "empx": {
-      "command": "node",
-      "args": ["/Users/ganadhish/code/work/empx-mcp/dist/cli.js"],
-      "env": {
-        "EMPX_API_KEY": "cross-chain_...",
-        "EMPX_API_URL": "http://localhost:8787",
-        "EMPX_AGENT_ID": "local-agent"
       }
     }
   }
@@ -162,27 +137,6 @@ Partner API codes such as `POLICY_VIOLATION` or `NO_ROUTE` pass through as
   API is enabled. The MCP routes are ready for that contract.
 - Agent policy mutation is not exposed as an agent tool. Policy writes remain a
   creator or admin flow outside MCP.
-
-## Development
-
-```bash
-npm run clean
-npm run typecheck:test
-npm run build
-npm test
-```
-
-Useful checks before release:
-
-```bash
-npm audit --omit=dev
-npm outdated --omit=dev
-npm pack --dry-run
-```
-
-`npm pack --dry-run` runs `prepack` (`npm run build`) and should include
-production `dist` files (including `dist/cli.js`), this README, the spec, and
-package metadata. Source tests should not be published.
 
 ## Design Notes
 
