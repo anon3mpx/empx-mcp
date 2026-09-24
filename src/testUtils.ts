@@ -8,9 +8,10 @@ export interface FetchCall {
 
 export function testConfig(overrides: Partial<EmpxMcpConfig> = {}): EmpxMcpConfig {
   return {
-    apiKey: 'rflo_test',
+    apiKey: 'cross-chain_test',
     apiBaseUrl: 'https://partners.example',
     rpcMode: 'public',
+    httpTimeoutMs: 30_000,
     ...overrides,
   };
 }

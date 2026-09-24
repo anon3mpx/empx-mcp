@@ -1,18 +1,8 @@
-import { toMcpTool, type EmpxToolSchema } from './toMcpTool.js';
+import assert from 'node:assert/strict';
+import test from 'node:test';
 
-function fail(msg: string): never {
-  console.error('\nFAIL:', msg);
-  process.exit(1);
-}
-function pass(msg: string): void {
-  console.log('PASS:', msg);
-}
+import { toMcpTool, isMcpObjectSchema, type EmpxToolSchema } from './toMcpTool.js';
 
-// Self-contained fixture -- not imported from empx-cross-bridge's
-// agentTools.ts, since a relative cross-repo import is fragile (only works
-// if this package happens to be checked out next to that repo) and Task 7's
-// real vendored toolSchemas.ts doesn't exist yet at this point in the plan.
-// Shape matches a real TOOL_SCHEMAS entry exactly (agentTools.ts's `quote`).
 const quoteFixture: EmpxToolSchema = {
   name: 'quote',
   description: 'Like execute() but does NOT build final calldata.',
@@ -27,11 +17,35 @@ const quoteFixture: EmpxToolSchema = {
   },
 };
 
-const mcpTool = toMcpTool(quoteFixture);
-if (mcpTool.name !== 'quote') fail(`expected name 'quote', got '${mcpTool.name}'`);
-if (mcpTool.inputSchema.type !== 'object') fail(`expected inputSchema.type 'object'`);
-if (!mcpTool.inputSchema.properties) fail(`expected inputSchema.properties to be present`);
-if (JSON.stringify(mcpTool.inputSchema.required) !== JSON.stringify(['from', 'to', 'wallet'])) {
-  fail(`expected required to pass through unchanged, got ${JSON.stringify(mcpTool.inputSchema.required)}`);
-}
-pass('toMcpTool() produces a valid wire-level Tool shape from a real TOOL_SCHEMAS-style entry');
+test('toMcpTool produces a valid wire-level Tool shape', () => {
+  const mcpTool = toMcpTool(quoteFixture);
+  assert.equal(mcpTool.name, 'quote');
+  assert.equal(mcpTool.inputSchema.type, 'object');
+  assert.ok(mcpTool.inputSchema.properties);
+  assert.deepEqual(mcpTool.inputSchema.required, ['from', 'to', 'wallet']);
+  assert.equal(mcpTool.outputSchema, undefined);
+});
+
+test('toMcpTool emits object outputSchema and drops scalar or array schemas', () => {
+  const objectSchema: EmpxToolSchema = {
+    ...quoteFixture,
+    outputSchema: { type: 'object', properties: { approved: { type: 'boolean' } } },
+  };
+  assert.deepEqual(toMcpTool(objectSchema).outputSchema, objectSchema.outputSchema);
+
+  const scalarSchema: EmpxToolSchema = {
+    ...quoteFixture,
+    name: 'getTokenSymbol',
+    outputSchema: { type: 'string' },
+  };
+  assert.equal(isMcpObjectSchema(scalarSchema.outputSchema), false);
+  assert.equal(toMcpTool(scalarSchema).outputSchema, undefined);
+
+  const arraySchema: EmpxToolSchema = {
+    ...quoteFixture,
+    name: 'getSupportedChains',
+    outputSchema: { type: 'array', items: { type: 'object' } },
+  };
+  assert.equal(isMcpObjectSchema(arraySchema.outputSchema), false);
+  assert.equal(toMcpTool(arraySchema).outputSchema, undefined);
+});
