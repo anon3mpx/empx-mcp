@@ -9,11 +9,11 @@ basket lifecycle state stay centralized in the backend.
 
 ## Status
 
-- Package: `empx-mcp@0.1.0`
+- Package: `empx-mcp@0.2.0` (MIT)
 - Transport: stdio
 - Runtime: Node.js 18+
 - Backend contract: cross-chain Partner API `/partner/v1`
-- Positions support: local `empx-swap-sdk@2.5.0` `getWalletPositionsAcrossChains` (SQD chains)
+- Positions support: local `empx-swap-sdk@2.6.0` `getWalletPositionsAcrossChains` (SQD chains)
 - Basket support: MCP routes are ready, but target cross-chain environments must have the
   Partner basket endpoints enabled
 
@@ -37,7 +37,6 @@ For MCP clients after publish:
       "env": {
         "EMPX_API_KEY": "cross-chain_...",
         "EMPX_AGENT_ID": "agent-name",
-        "EMPX_API_URL": "https://partners.crosschain.empx.io",
         "EMPX_RPC_MODE": "private",
         "EMPX_RPC_URL": "https://your-rpc.example"
       }
@@ -69,7 +68,7 @@ For local unpublished usage, point the MCP client command at the built CLI:
 | Variable | Required | Purpose |
 |---|---:|---|
 | `EMPX_API_KEY` | Yes | Partner API key sent as `x-api-key`. |
-| `EMPX_API_URL` | No | Partner API host. Defaults to `http://localhost:8787`. |
+| `EMPX_API_URL` | No | Partner API host. Defaults to `https://partners.crosschain.empx.io`. Do not include `/partner/v1`. |
 | `EMPX_AGENT_ID` | No | Optional agent attribution id injected into supported Partner API bodies. |
 | `EMPX_RPC_MODE` | No | `public`, `private`, or `x402`. Defaults to `public`. |
 | `EMPX_RPC_URL` | When `private` | Private RPC URL for local SDK-backed helpers. |
@@ -77,6 +76,11 @@ For local unpublished usage, point the MCP client command at the built CLI:
 | `EMPX_X402_PAYMENT_KEY` | When `x402` | Payment wallet private key for x402 RPC. |
 | `EMPX_X402_MAX_PAYMENT_PER_CALL_RAW` | No | Optional per-call x402 payment cap in raw units. |
 | `EMPX_HTTP_TIMEOUT_MS` | No | Deadline for Partner API and StatusAPI HTTP calls. Defaults to `30000`. MCP cancellation aborts in-flight fetches. |
+| `EMPX_TOOLSETS` | No | Comma list limiting the advertised tools: `swap`, `basket`, `discovery`, `pricing`, `wallet`, `localSwap`, `erc7683`. Defaults to all. Prompts and resources whose tools are disabled are hidden too. |
+| `EMPX_TOOL_TIMEOUT_MS` | No | Deadline for local SDK tools, whose RPC calls `EMPX_HTTP_TIMEOUT_MS` does not cover. Defaults to `45000`, under the usual 60s client timeout. |
+| `EMPX_ENABLE_BURNER_WALLET` | No | `1` enables `createBurnerWallet`. Off by default because it writes private keys to disk. |
+| `EMPX_BURNER_WALLET_DIR` | No | Where `createBurnerWallet` writes key files. Defaults to `~/.empx-mcp/wallets`. |
+| `EMPX_READ_ONLY` | No | `1` hides and refuses every tool with side effects (`execute`, `executeBasket`, basket leg actions, `erc7683Open`, `submitIntentAction`). |
 
 `EMPX_RPC_MODE` affects local SDK-backed helpers only. Transaction-bearing tools
 use cross-chain's Partner API and rely on backend RPC configuration.
@@ -103,13 +107,54 @@ Partner API tools go through cross-chain `/partner/v1` (quota + AgentPolicyGuard
 | `scanWallet` | Partner API `POST /partner/v1/wallet/scan`. |
 | `submitIntentAction` | Public StatusAPI `POST /intent/:id/:action` (signature auth, no `x-api-key`). |
 | `getPositions` | Local `empx-swap-sdk/positions/sqd` (`getWalletPositionsAcrossChains`). Uses `EMPX_RPC_MODE`. |
-| `createBurnerWallet` | Local `empx-swap-sdk` helper. No backend call. |
+| `createBurnerWallet` | Local `empx-swap-sdk` helper, opt-in via `EMPX_ENABLE_BURNER_WALLET=1`. Writes the key and mnemonic to `<EMPX_BURNER_WALLET_DIR>/<address>.json` (mode 0600) and returns only the address and file path. No backend call. |
 | `findTokens` / `listChains` | Local SDK discovery. Skips Partner quota/policy. |
 | `getPriceImpact` | Local SDK quotes. Skips Partner quota/policy. |
 | `prepareWalletSwap` | Local SDK execution plan (approval + swap). Skips Partner quota/policy. Use `execute` for the policy-aware same-chain path. |
-| `prepareSwap` / `swap` / `checkAllowance` / `getApprovalCalldata` / `getApprovalCalldataForAmount` | Local SDK helpers. Skips Partner quota/policy. |
+| `prepareSwap` / `swap` (deprecated alias of `prepareSwap`) / `checkAllowance` / `getApprovalCalldata` / `getApprovalCalldataForAmount` | Local SDK helpers. Skips Partner quota/policy. |
 | `getSupportedChains` / `getWalletBalance` / `getTokenPriceUSD` / `getQuoteUSD` / `getMultipleTokenPricesUSD` / `getTradeInfo` / `estimateAffiliateEarning` / `getTokenDecimals` / `getTokenSymbol` | Local SDK reads. |
 | `buildIntentActionMessage` | Local message builder for StatusAPI signed actions. |
+
+`execute` accepts an optional `idempotencyKey`. A retry with the same key and
+arguments within 10 minutes returns the first result instead of opening a
+second cross-chain intent. The dedupe is in-process: the Partner API's
+`/quote/select` lock covers only concurrent selects of the same offer.
+
+## Prompts and Resources
+
+| Prompt | Flow |
+|---|---|
+| `cross_chain_swap` | Resolve tokens, quote, `execute`, fund, `submitIntentAction`, track. |
+| `track_intent` | Report an intent's state and the next step. |
+| `liquidate_wallet` | `scanWallet`, then a `wallet-liquidator` basket through to per-leg acknowledgement. |
+| `rebalance_portfolio` | Value holdings with `getQuoteUSD`, then quote and execute a rebalance basket. |
+
+| Resource | Served by |
+|---|---|
+| `empx://chains` | `listChains` |
+| `empx://chains/{chainId}/tokens` | `findTokens` |
+| `empx://intents/{intentId}` | `status` |
+| `empx://baskets/{basketId}` | `basketStatus` |
+
+RPC retries are reported as `warning` log notifications (MCP `logging`
+capability).
+
+## Errors
+
+Failed tool calls return `isError: true` with one JSON object as text:
+
+```json
+{ "error": { "code": "RATE_LIMITED", "message": "...", "retryable": true, "httpStatus": 429, "retryAfterMs": 2000 } }
+```
+
+`retryable` means the same request may succeed if sent again (429, 5xx
+except 501, timeouts, transient RPC failures, `OFFER_SELECTION_IN_FLIGHT`).
+Partner API codes such as `POLICY_VIOLATION` or `NO_ROUTE` pass through as
+`code`. Server-side codes: `INVALID_ARGUMENTS`, `TOOL_DISABLED`,
+`UNKNOWN_TOOL`, `IDEMPOTENCY_KEY_REUSED`, `TIMEOUT`, `CANCELLED`,
+`ENDPOINT_NOT_AVAILABLE`, `RPC_UNAVAILABLE`, `RPC_CALL_FAILED`,
+`TOOL_ERROR`. A retryable error on a call with side effects also carries a
+`hint`, e.g. to retry `execute` with the same `idempotencyKey`.
 
 ## Deferred
 
@@ -144,6 +189,16 @@ package metadata. Source tests should not be published.
 - Uses the low-level `Server` class from `@modelcontextprotocol/sdk` so existing
   JSON Schema tool definitions can be returned directly over MCP.
 - The server never signs or broadcasts transactions.
+- Every tool carries MCP annotations (`readOnlyHint`, `destructiveHint`,
+  `idempotentHint`, `openWorldHint`, `title`) from `src/toolAnnotations.ts`, so
+  hosts can auto-approve reads and prompt on side effects.
+- Tool arguments are validated against each tool's `inputSchema` before
+  dispatch. Schema defaults are not injected.
+- The server sends usage `instructions` on initialize (`src/instructions.ts`)
+  describing tool choice and the multi-step intent and basket flows.
+- Output schemas on Partner API passthroughs are deliberately loose (no
+  `required`, no `enum`) because MCP clients reject structured content that
+  does not match.
 - Same-chain execution goes through cross-chain instead of local SDK routing so quota
   and policy enforcement happen before calldata is returned.
 - Basket planning uses persisted `basketId` quotes only; it does not accept

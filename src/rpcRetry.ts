@@ -19,6 +19,7 @@
 // SAFETY: only ever wrap READ-ONLY work. Every tool here returns calldata for
 // the caller's own signer and never broadcasts, so a retry can at worst repeat
 // a query. Do not wrap anything that sends a transaction.
+import { logEvent } from './requestLog.js';
 
 /** Transient shapes seen from ethers v6 / JSON-RPC when a provider drops or
  *  throttles a call. `missing revert data` with `data=null` is the one this
@@ -137,6 +138,13 @@ export async function withRpcRetry<T>(fn: () => Promise<T>, options: RpcRetryOpt
       lastError = err;
       if (!isTransientRpcError(err) || attempt === attempts) throw err;
       const delay = baseDelayMs * 2 ** (attempt - 1) * (0.5 + Math.random());
+      logEvent('warning', {
+        event: 'rpc_retry',
+        attempt,
+        of: attempts,
+        delayMs: Math.round(delay),
+        error: err instanceof Error ? err.message.slice(0, 200) : String(err).slice(0, 200),
+      });
       await new Promise((resolve) => setTimeout(resolve, delay));
     }
   }

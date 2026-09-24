@@ -1,13 +1,17 @@
 {
   "name": "empx-mcp",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "MCP server exposing EmpX's cross-chain aggregator to AI agents (Claude Code, Codex, any MCP-aware host)",
+  "license": "MIT",
+  "author": "Empx",
+  "keywords": ["mcp", "model-context-protocol", "empx", "dex-aggregator", "cross-chain", "swap", "ai-agents"],
   "type": "commonjs",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
   "files": [
     "dist/**/*",
-    "docs/SPEC-001-empx-mcp-v1.md"
+    "docs/SPEC-001-empx-mcp-v1.md",
+    "CHANGELOG.md"
   ],
   "bin": {
     "empx-mcp": "dist/cli.js"
@@ -23,7 +27,8 @@
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.30.0",
-    "empx-swap-sdk": "^2.5.0",
+    "ajv": "^8.20.0",
+    "empx-swap-sdk": "^2.6.0",
     "ethers": "^6.0.0"
   },
   "devDependencies": {

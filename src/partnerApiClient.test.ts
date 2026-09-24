@@ -107,3 +107,32 @@ test('partnerApiPost cancels when headers arrive but the body stalls', async () 
   await assert.rejects(pending, /Request cancelled/);
   assert.equal(seen.signal?.aborted, true);
 });
+
+test('a JSON 404 from a mounted route passes through as a real not-found', async () => {
+  globalThis.fetch = (async () => new Response(JSON.stringify({ error: 'NOT_FOUND' }), {
+    status: 404,
+    headers: { 'content-type': 'application/json' },
+  })) as typeof fetch;
+
+  await assert.rejects(
+    () => partnerApiPost(testConfig(), '/intent/0xabc', {}),
+    (err: unknown) => {
+      assert.ok(err instanceof PartnerApiError);
+      assert.deepEqual(err.body, { error: 'NOT_FOUND' });
+      return true;
+    },
+  );
+});
+
+test('an HTML 404 names both possible causes instead of guessing', async () => {
+  globalThis.fetch = (async () => new Response('<!DOCTYPE html>', { status: 404 })) as typeof fetch;
+  await assert.rejects(
+    () => partnerApiPost(testConfig(), '/basket/x/status', {}),
+    (err: unknown) => {
+      assert.ok(err instanceof PartnerApiError);
+      assert.match(String(err.body), /not deployed on this host yet/);
+      assert.match(String(err.body), /ENABLE_PARTNER_API=false/);
+      return true;
+    },
+  );
+});

@@ -18,6 +18,7 @@ import { JsonRpcProvider } from 'ethers';
 import type { EmpxMcpConfig } from '../config.js';
 import { resolveRpcProvider } from '../rpc.js';
 import { withRpcRetry } from '../rpcRetry.js';
+import { withDeadline } from '../deadline.js';
 
 /** ethers v6 AUTO-BATCHES concurrent JSON-RPC calls into a single request, and
  *  public nodes cap batch size. Measured 2026-09-02 against mainnet.base.org:
@@ -35,6 +36,13 @@ import { withRpcRetry } from '../rpcRetry.js';
  *  lower and we have no way to discover the limit up front. */
 const BATCH_MAX = 5;
 const CONCURRENCY = 4;
+/** One slow token must not hold the whole list hostage. Measured 2026-09-24 on
+ *  mainnet.base.org (the SDK default): each call answers in ~230ms when healthy,
+ *  but under rate limiting some calls stalled 10-20s and findTokens took 41s,
+ *  past most clients' 60s budget once combined with anything else. A token
+ *  that misses this is returned unresolved (address and role are still
+ *  correct), which handleFindTokens already reports as a partial result. */
+const PER_TOKEN_TIMEOUT_MS = 5_000;
 
 function providerFor(config: EmpxMcpConfig, chainId: number) {
   const resolved = resolveRpcProvider(config);
@@ -104,10 +112,10 @@ async function resolveTokens(config: EmpxMcpConfig, chainId: number): Promise<To
       return { ...e, symbol: c.nativeCurrency?.symbol, decimals: c.nativeCurrency?.decimals ?? 18 };
     }
     try {
-      const [symbol, decimals] = await Promise.all([
+      const [symbol, decimals] = await withDeadline(Promise.all([
         withRpcRetry(() => router.getTokenSymbol(e.address)),
         withRpcRetry(() => router.getTokenDecimals(e.address)),
-      ]);
+      ]), PER_TOKEN_TIMEOUT_MS, 'token metadata');
       return { ...e, symbol, decimals };
     } catch {
       return e;

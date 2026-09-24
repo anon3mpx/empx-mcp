@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { HANDLERS } from './server.js';
+import { HANDLERS, RETRY_SAFE_TOOLS, HTTP_BACKED_TOOLS } from './server.js';
+import { TOOL_ANNOTATIONS } from './toolAnnotations.js';
 import { TOOL_SCHEMAS, SWAP_TOOLS, CROSS_TOOLS } from './toolSchemas.js';
 import { toMcpTool, isMcpObjectSchema, type EmpxToolSchema } from './toMcpTool.js';
 
@@ -65,4 +66,46 @@ test('object outputSchemas pass through; scalar and array ones are dropped', () 
   const objectOutput = TOOL_SCHEMAS['checkAllowance'];
   assert.ok(objectOutput?.outputSchema);
   assert.ok(toMcpTool(objectOutput as EmpxToolSchema).outputSchema);
+});
+
+test('every advertised tool is annotated, and no annotation names a missing tool', () => {
+  const advertised = Object.keys(TOOL_SCHEMAS).sort();
+  assert.deepEqual(Object.keys(TOOL_ANNOTATIONS).sort(), advertised);
+  for (const name of advertised) {
+    const a = toMcpTool(TOOL_SCHEMAS[name] as EmpxToolSchema).annotations;
+    assert.ok(a?.title, `${name} has no title`);
+    assert.equal(typeof a.readOnlyHint, 'boolean', `${name} must state readOnlyHint`);
+    assert.equal(typeof a.openWorldHint, 'boolean', `${name} must state openWorldHint`);
+    if (!a.readOnlyHint) {
+      assert.equal(typeof a.destructiveHint, 'boolean', `${name} writes, so must state destructiveHint`);
+      assert.equal(typeof a.idempotentHint, 'boolean', `${name} writes, so must state idempotentHint`);
+    }
+  }
+});
+
+test('tools with side effects are not marked read-only', () => {
+  for (const name of [
+    'execute', 'erc7683Open', 'executeBasket', 'basketLegSubmitted', 'basketLegRetry', 'submitIntentAction',
+    'createBurnerWallet',
+  ]) {
+    assert.equal(TOOL_ANNOTATIONS[name]?.readOnlyHint, false, `${name} has side effects`);
+  }
+});
+
+test('every retry-safe tool is annotated read-only', () => {
+  for (const name of RETRY_SAFE_TOOLS) {
+    assert.equal(TOOL_ANNOTATIONS[name]?.readOnlyHint, true, `${name} is retried, so must be read-only`);
+  }
+});
+
+test('every HTTP-backed tool exists; the deadline wrapper covers all the rest', () => {
+  for (const name of HTTP_BACKED_TOOLS) assert.ok(name in TOOL_SCHEMAS, `${name} is not a tool`);
+  // A tool added later lands on the local (wrapped) side by default, which is
+  // the safe side: a redundant deadline beats a missing one.
+  assert.ok(Object.keys(TOOL_SCHEMAS).filter((n) => !HTTP_BACKED_TOOLS.has(n)).includes('findTokens'));
+});
+
+test('swap is still callable but marked deprecated', () => {
+  assert.equal(HANDLERS.swap, HANDLERS.prepareSwap);
+  assert.match(TOOL_SCHEMAS.swap?.description ?? '', /^DEPRECATED: .*prepareSwap/);
 });

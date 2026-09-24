@@ -15,6 +15,20 @@ export interface EmpxToolSchema {
    *  Tool type (types.d.ts:2388) and `structuredContent` on CallTool results
    *  (:2601), so passing these through is real, not decorative. */
   outputSchema?: Record<string, unknown>;
+  /** Behaviour hints for the host. Kept in toolAnnotations.ts and merged in
+   *  toolSchemas.ts rather than written into each schema, because a third of
+   *  the schemas come straight from empx-swap-sdk. */
+  annotations?: ToolAnnotations;
+}
+
+/** MCP ToolAnnotations (@modelcontextprotocol/sdk@1.30.0 types.d.ts:2360).
+ *  All hints are advisory; hosts must not treat them as a security boundary. */
+export interface ToolAnnotations {
+  title?: string;
+  readOnlyHint?: boolean;
+  destructiveHint?: boolean;
+  idempotentHint?: boolean;
+  openWorldHint?: boolean;
 }
 
 /** Wire-level MCP Tool shape, matching @modelcontextprotocol/sdk's own
@@ -28,6 +42,7 @@ export interface McpTool {
     required?: string[];
   };
   outputSchema?: Record<string, unknown>;
+  annotations?: ToolAnnotations;
 }
 
 export function toMcpTool(schema: EmpxToolSchema): McpTool {
@@ -37,6 +52,7 @@ export function toMcpTool(schema: EmpxToolSchema): McpTool {
     inputSchema: schema.inputSchema,
   };
   if (isMcpObjectSchema(schema.outputSchema)) tool.outputSchema = schema.outputSchema;
+  if (schema.annotations) tool.annotations = schema.annotations;
   return tool;
 }
 

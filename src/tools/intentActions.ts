@@ -13,7 +13,7 @@
 import { getAddress } from 'ethers';
 import { randomBytes } from 'node:crypto';
 import type { EmpxMcpConfig } from '../config.js';
-import { fetchWithDeadline } from '../partnerApiClient.js';
+import { fetchWithDeadline, StatusApiError, parseRetryAfter } from '../partnerApiClient.js';
 
 export type IntentAction = 'submitted' | 'cancel' | 'refund';
 
@@ -154,7 +154,12 @@ export async function handleSubmitIntentAction(
     async (res) => {
       const json = await res.json().catch(() => ({}));
       if (!res.ok) {
-        throw new Error(`intent ${action} failed (${res.status}): ${JSON.stringify(json)}`);
+        throw new StatusApiError(
+          `intent ${action} failed (${res.status}): ${JSON.stringify(json)}`,
+          res.status,
+          json,
+          parseRetryAfter(res.headers.get('retry-after')),
+        );
       }
       return json;
     },

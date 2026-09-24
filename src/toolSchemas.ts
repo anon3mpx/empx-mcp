@@ -15,6 +15,7 @@
 import { TOOL_SCHEMAS as SWAP_TOOLS_ALL } from 'empx-swap-sdk';
 import { SQD_POSITION_CHAIN_IDS } from 'empx-swap-sdk/positions/sqd';
 import type { EmpxToolSchema } from './toMcpTool.js';
+import { TOOL_ANNOTATIONS } from './toolAnnotations.js';
 
 const addressSchema = {
   type: 'string',
@@ -91,6 +92,170 @@ const basketInputItemSchema = {
   required: ['chainId', 'token', 'amount', 'wallet'],
 } as const;
 
+// ── Output schemas for Partner API passthroughs ─────────────────────────────
+// These tools return the Partner API body unchanged, and MCP clients VALIDATE
+// structuredContent against outputSchema (the SDK Client does it in callTool).
+// A schema stricter than the live backend therefore turns a successful call
+// into a client-side error. So these list the fields agents act on, with types
+// only where the backend always sends that type, and no `required` or `enum`:
+// a new backend status or an omitted field must not break a working call.
+// Field lists checked 2026-09-24 against ruflo/partner.openapi.json (EMPX Partner
+// API 1.1.0) and against live partners.crosschain.empx.io responses for quote,
+// simulate, status and basketStatus. Live /quote already differs from the spec
+// (estimatedPartnerEarnings, destinationGasDecision, rebateBalances are not in
+// it), which is one more reason to keep `required` off.
+
+const partnerEarningsSchema = {
+  type: 'object',
+  description: 'Partner fee share for this transaction.',
+  properties: {
+    rebatePerTx: { type: 'string' },
+    feeShareBps: { type: 'number' },
+    claimableNow: {},
+  },
+} as const;
+
+const intentStatusDescription =
+  'Intent lifecycle state: QUOTED, SUBMITTED, IN_TRANSIT, ATTESTED, DESTINATION_DELIVERED, ' +
+  'SETTLED, FAILED, STUCK, CANCELLED, or RECOVERING. Treat unknown values as in-progress.';
+
+const executeOutputSchema = {
+  type: 'object',
+  description:
+    'Same-chain: { tradeInfo, calldata, swapType, routing }. ' +
+    'Cross-chain: { intentId, quote, integration, partnerEarnings }.',
+  properties: {
+    tradeInfo: { type: 'object', description: 'Same-chain only. Route, amounts, fees and slippage.' },
+    calldata: { description: 'Same-chain only. Transaction(s) for the signer to send. Never send from the agent.' },
+    swapType: { type: 'string', description: 'Same-chain only.' },
+    routing: { type: 'string', description: "Same-chain only. 'hop' or 'split'." },
+    intentId: { type: 'string', description: 'Cross-chain only. bytes32 id for status / buildIntentActionMessage.' },
+    quote: { type: 'object', description: 'Cross-chain only. The selected offer.' },
+    integration: {
+      type: 'object',
+      description:
+        "Cross-chain only. What the signer must send to fund the intent: { mode, integration } " +
+        'or { mode, action, nativeFunding?, tx? }.',
+    },
+    nativeCallbackAuth: {
+      type: 'object',
+      description: 'Cross-chain, native-asset (Garden) routes only: { submissionToken, recoveryToken? }. Keep it; the funding step needs it.',
+    },
+    partnerEarnings: partnerEarningsSchema,
+  },
+} as const;
+
+const quoteOutputSchema = {
+  type: 'object',
+  properties: {
+    offerSet: {
+      type: 'object',
+      description: 'All offers for this pair. Select one with execute (which picks bestOfferId).',
+      properties: {
+        offerSetId: { type: 'string' },
+        bestOfferId: { type: 'string' },
+        offers: { type: 'array', items: { type: 'object' } },
+      },
+    },
+    quote: { type: 'object', description: 'The best offer, expanded. Absent when no single best quote exists.' },
+    destinationGasDecision: { type: 'object', description: 'Whether destination gas was added, and how much.' },
+    estimatedPartnerEarnings: { type: 'array', description: 'Estimated partner fee share for this quote.' },
+    rebateBalances: { type: 'array' },
+  },
+} as const;
+
+const simulateOutputSchema = {
+  type: 'object',
+  properties: {
+    simulationKind: { type: 'string', description: "'quote-derived' — not an on-chain simulation." },
+    ok: { type: 'boolean' },
+    reason: { description: 'Why ok is false.' },
+    assetChanges: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          chainId: { type: 'integer' },
+          token: { type: 'string' },
+          direction: { type: 'string', description: "'in' or 'out'." },
+          amount: { type: 'string' },
+          amountUSD: { type: 'number' },
+        },
+      },
+    },
+    feeUSD: {},
+    etaSeconds: {},
+    rail: {},
+    policyCheck: {
+      type: 'object',
+      description: 'AgentPolicyGuard result for this agent. Read-only: no spend is reserved.',
+      properties: { allowed: { type: 'boolean' }, reason: {}, amountUSD: {}, remainingDailyCapUSD: {} },
+    },
+  },
+} as const;
+
+const statusOutputSchema = {
+  type: 'object',
+  properties: {
+    intentId: { type: 'string' },
+    status: { type: 'string', description: intentStatusDescription },
+    settled: { type: 'boolean', description: 'True once status is SETTLED. Stop polling.' },
+    failed: { type: 'boolean', description: 'True when FAILED or CANCELLED. Check canRequestRefund.' },
+    srcTxHash: { description: 'Null until the source tx is reported via submitIntentAction.' },
+    dstTxHash: {},
+    railTxId: {},
+    rail: {},
+    railVariant: {},
+    etaSeconds: {},
+    errorMessage: {},
+    canCancel: { type: 'boolean' },
+    canCancelInWallet: { type: 'boolean' },
+    canRequestRefund: { type: 'boolean' },
+    refund: { description: 'Refund case, when one exists.' },
+    multiHop: { type: 'object', description: 'Multi-hop intents only: per-leg tx hashes, hub chain, failure and recovery state.' },
+  },
+} as const;
+
+const basketStatusOutputSchema = {
+  type: 'object',
+  properties: {
+    schemaVersion: { type: 'integer' },
+    basketId: { type: 'string' },
+    composite: {
+      type: 'string',
+      description:
+        'Overall state: QUOTED, READY, IN_PROGRESS, PARTIAL_SETTLED, PARTIAL_FAILED, SETTLED, FAILED, ' +
+        'STUCK, or EXPIRED. Treat unknown values as in-progress.',
+    },
+    counts: { type: 'object', description: 'Leg counts by state: total, quoted, ready, submitted, confirmed, settled, failed, stuck, skipped.' },
+    generatedAt: { type: 'integer', description: 'Unix ms.' },
+    legs: {
+      type: 'array',
+      description: 'Cross-chain legs only; single-chain legs are atomic and not tracked here.',
+      items: { type: 'object' },
+    },
+  },
+} as const;
+
+/** getPositions returns a LOCAL SDK type (GetWalletPositionsAcrossChainsResult,
+ *  empx-swap-sdk/dist/cjs/positions/getWalletPositions.d.ts:51), so unlike the
+ *  passthroughs above its shape is known exactly and fields can be required. */
+const getPositionsOutputSchema = {
+  type: 'object',
+  properties: {
+    walletAddress: { type: 'string' },
+    positions: {
+      type: 'array',
+      description: 'DetectedPosition[] across all chains that succeeded.',
+      items: { type: 'object' },
+    },
+    results: { type: 'array', description: 'Per-chain results.', items: { type: 'object' } },
+    failures: { type: 'array', description: 'Chains that failed, with the reason.', items: { type: 'object' } },
+    complete: { type: 'boolean', description: 'False when any chain failed — positions is then partial.' },
+  },
+  required: ['walletAddress', 'positions', 'results', 'failures', 'complete'],
+} as const;
+
 const MCP_INCOMPATIBLE_SWAP_TOOLS = ['createRouters', 'getAllChainRouters', 'executeSwap'] as const;
 
 const SWAP_TOOLS: Record<string, EmpxToolSchema> = Object.fromEntries(
@@ -133,9 +298,18 @@ const CROSS_TOOLS: Record<string, EmpxToolSchema> = {
         routing: { type: 'string', enum: ['hop', 'auto', 'split'], default: 'auto' },
         maxSplits: { type: 'integer', minimum: 2, maximum: 4, default: 3 },
         minSavingsBps: { type: 'integer', minimum: 0, maximum: 1000, default: 10 },
+        idempotencyKey: {
+          type: 'string',
+          minLength: 1,
+          maxLength: 200,
+          description:
+            'Recommended. A retry with the same key and arguments within 10 minutes returns the ' +
+            'first result instead of opening a second cross-chain intent. Use a new key per trade.',
+        },
       },
       required: ['from', 'to', 'wallet'],
     },
+    outputSchema: executeOutputSchema,
   },
 
   quote: {
@@ -154,6 +328,7 @@ const CROSS_TOOLS: Record<string, EmpxToolSchema> = {
       },
       required: ['from', 'to', 'wallet'],
     },
+    outputSchema: quoteOutputSchema,
   },
 
   simulate: {
@@ -174,6 +349,7 @@ const CROSS_TOOLS: Record<string, EmpxToolSchema> = {
       },
       required: ['from', 'to', 'wallet'],
     },
+    outputSchema: simulateOutputSchema,
   },
 
   status: {
@@ -192,6 +368,7 @@ const CROSS_TOOLS: Record<string, EmpxToolSchema> = {
       },
       required: ['intentId'],
     },
+    outputSchema: statusOutputSchema,
   },
 
   basket: {
@@ -313,6 +490,7 @@ const CROSS_TOOLS: Record<string, EmpxToolSchema> = {
       },
       required: ['wallet', 'chainIds'],
     },
+    outputSchema: getPositionsOutputSchema,
   },
 
   scanWallet: {
@@ -369,6 +547,7 @@ const CROSS_TOOLS: Record<string, EmpxToolSchema> = {
       },
       required: ['basketId'],
     },
+    outputSchema: basketStatusOutputSchema,
   },
 
   basketLegSubmitted: {
@@ -408,15 +587,25 @@ const CROSS_TOOLS: Record<string, EmpxToolSchema> = {
   createBurnerWallet: {
     name: 'createBurnerWallet',
     description:
-      'Creates a new ephemeral burner wallet for this agent — its own on-chain identity, ' +
-      'separate from any user wallet. Purely local, no network hop to EmpX. Save the returned ' +
-      'mnemonic securely if the wallet needs to persist — it is never stored by empx-mcp.',
+      'Creates a new burner wallet for this agent — its own on-chain identity, separate from ' +
+      'any user wallet. Purely local, no network hop to EmpX. The private key and mnemonic are ' +
+      'written to a key file readable only by the local user and are NEVER returned, so they ' +
+      'stay out of the conversation. Returns the address and the key file path; fund the ' +
+      'address, and point a signer at the file.',
     inputSchema: {
       type: 'object',
       properties: {
         rpcUrl: { type: 'string', description: 'Optional RPC URL for the chain this wallet will operate on.' },
-        mnemonic: { type: 'string', description: 'Optional — restore a wallet from an existing mnemonic instead of generating a new one.' },
       },
+    },
+    outputSchema: {
+      type: 'object',
+      properties: {
+        address: { type: 'string' },
+        type: { type: 'string' },
+        keyFile: { type: 'string', description: 'Absolute path of the key file (mode 0600).' },
+      },
+      required: ['address', 'keyFile'],
     },
   },
 };
@@ -459,9 +648,12 @@ const LOCAL_TOOLS: Record<string, EmpxToolSchema> = {
     ((SWAP_TOOLS_ALL as Record<string, EmpxToolSchema>).prepareSwap?.description ?? 'Prepare swap calldata.') +
       SKIP_PARTNER_POLICY,
   ),
+  // Same handler as prepareSwap. Kept so existing callers keep working;
+  // scheduled for removal in a future breaking release.
   swap: withDescription(
     'swap',
-    ((SWAP_TOOLS_ALL as Record<string, EmpxToolSchema>).swap?.description ?? 'Legacy alias for prepareSwap.') +
+    'DEPRECATED: identical to prepareSwap and will be removed. Call prepareSwap instead. ' +
+      ((SWAP_TOOLS_ALL as Record<string, EmpxToolSchema>).swap?.description ?? 'Legacy alias for prepareSwap.') +
       SKIP_PARTNER_POLICY,
   ),
   checkAllowance: withDescription(
@@ -695,10 +887,17 @@ const LOCAL_TOOLS: Record<string, EmpxToolSchema> = {
   },
 };
 
-export const TOOL_SCHEMAS: Record<string, EmpxToolSchema> = {
+const MERGED_TOOLS: Record<string, EmpxToolSchema> = {
   ...SWAP_TOOLS,
   ...CROSS_TOOLS,
   ...LOCAL_TOOLS,
 };
+
+export const TOOL_SCHEMAS: Record<string, EmpxToolSchema> = Object.fromEntries(
+  Object.entries(MERGED_TOOLS).map(([name, schema]) => [
+    name,
+    TOOL_ANNOTATIONS[name] ? { ...schema, annotations: TOOL_ANNOTATIONS[name] } : schema,
+  ]),
+);
 
 export { SWAP_TOOLS, CROSS_TOOLS, LOCAL_TOOLS };
