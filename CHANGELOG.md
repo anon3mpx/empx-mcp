@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.2.1
+
+Documentation-only release. No behaviour change.
+
+- The README shipped in 0.2.0 contained a maintainer's local checkout path,
+  a localhost setup example and release-check notes. These now live in
+  `DEVELOPMENT.md`, which is not published.
+- Example API keys and the missing-`EMPX_API_KEY` startup error now show the
+  real `empx_...` key prefix instead of `cross-chain_...`.
+
 ## 0.2.0
 
 ### Breaking changes

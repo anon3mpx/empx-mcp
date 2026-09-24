@@ -9,7 +9,7 @@ basket lifecycle state stay centralized in the backend.
 
 ## Status
 
-- Package: `empx-mcp@0.2.0` (MIT)
+- Package: `empx-mcp@0.2.1` (MIT)
 - Transport: stdio
 - Runtime: Node.js 18+
 - Backend contract: cross-chain Partner API `/partner/v1`
