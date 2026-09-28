@@ -50,6 +50,13 @@ export const TOOL_ANNOTATIONS: Record<string, ToolAnnotations> = {
   // 'cancel' abandons an in-flight intent and nonces are single-use.
   submitIntentAction: write('Submit signed intent action', { destructiveHint: true, idempotentHint: false }),
 
+  // ── Autonomous mode: the agent wallet signs and broadcasts ──────────────
+  // Moves funds irreversibly. The dedupe on idempotencyKey is local (persisted
+  // ledger), not a backend guarantee, so idempotentHint stays false.
+  executeAndSend: write('Execute and send swap from agent wallet', { destructiveHint: true, idempotentHint: false }),
+  confirmSubmitted: write('Acknowledge funded intent (agent wallet)', { destructiveHint: false, idempotentHint: false }),
+  agentWalletStatus: read('Agent wallet status'),
+
   // ── Partner API: reads and quotes ────────────────────────────────────────
   quote: read('Quote swap'),
   simulate: read('Simulate swap'),

@@ -23,10 +23,13 @@ test('active MCP tool surface includes production basket lifecycle tools', () =>
 // The SDK Client parses tools/list with its own schemas and validates
 // structuredContent against each tool's outputSchema, so these catch wire
 // problems the unit tests cannot.
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { createEmpxMcpServer } from './server.js';
-import { SERVER_INSTRUCTIONS } from './instructions.js';
+import { SERVER_INSTRUCTIONS, AUTONOMOUS_INSTRUCTIONS } from './instructions.js';
 import { installFetchRecorder, testConfig } from './testUtils.js';
 import { PROMPTS } from './prompts.js';
 import { parseToolsets } from './toolsets.js';
@@ -52,8 +55,12 @@ test('initialize returns server instructions', async () => {
 
 test('instructions only mention tools that exist', () => {
   const mentioned = SERVER_INSTRUCTIONS.match(/\b[a-z][a-zA-Z0-9]*[A-Z][a-zA-Z0-9]*\b/g) ?? [];
-  const nonTools = new Set(['intentId', 'srcTxHash', 'canRequestRefund', 'basketId', 'idempotencyKey']);
-  for (const word of new Set(mentioned)) {
+  const nonTools = new Set([
+    'intentId', 'srcTxHash', 'canRequestRefund', 'basketId', 'idempotencyKey', 'executionPlan',
+    'walletSendCalls', 'nextStep',
+  ]);
+  const autonomous = AUTONOMOUS_INSTRUCTIONS.match(/\b[a-z][a-zA-Z0-9]*[A-Z][a-zA-Z0-9]*\b/g) ?? [];
+  for (const word of new Set([...mentioned, ...autonomous])) {
     if (nonTools.has(word)) continue;
     assert.ok(word in TOOL_SCHEMAS, `instructions mention ${word}, which is not a tool`);
   }
@@ -65,7 +72,7 @@ test('instructions only mention tools that exist', () => {
 test('tools/list is accepted by the SDK client and carries annotations', async () => {
   const client = await connect();
   const { tools } = await client.listTools();
-  assert.equal(tools.length, Object.keys(TOOL_SCHEMAS).length - 1, 'all but opt-in createBurnerWallet');
+  assert.equal(tools.length, Object.keys(TOOL_SCHEMAS).length - 4, 'all but createBurnerWallet and the agent toolset');
   const execute = tools.find((t) => t.name === 'execute');
   assert.equal(execute?.annotations?.readOnlyHint, false);
   assert.ok(execute?.outputSchema);
@@ -134,7 +141,15 @@ for (const c of cases) {
     const client = await connect();
     const result = await client.callTool({ name: c.tool, arguments: c.args });
     assert.notEqual(result.isError, true, JSON.stringify(result.content));
-    assert.deepEqual(result.structuredContent, c.body);
+    const structured = result.structuredContent as Record<string, unknown>;
+    // Partner fields pass through unchanged; execute adds its plan alongside.
+    for (const [key, value] of Object.entries(c.body as Record<string, unknown>)) assert.deepEqual(structured[key], value, key);
+    if (c.tool === 'execute') {
+      assert.equal((structured.executionPlan as { kind: string }).kind, 'same-chain');
+      assert.equal((structured.walletSendCalls as { calls: unknown[] }).calls.length, 1);
+    } else {
+      assert.deepEqual(structured, c.body);
+    }
   });
 }
 
@@ -172,7 +187,11 @@ test('every prompt only depends on tools that exist', () => {
 test('prompts list, render, and reject missing arguments', async () => {
   const client = await connect();
   const { prompts } = await client.listPrompts();
-  assert.deepEqual(prompts.map((p) => p.name).sort(), Object.keys(PROMPTS).sort());
+  assert.deepEqual(
+    prompts.map((p) => p.name).sort(),
+    Object.values(PROMPTS).filter((p) => (p.modes ?? ['wallet']).includes('wallet')).map((p) => p.name).sort(),
+  );
+  assert.equal(prompts.some((p) => p.name === 'autonomous_swap'), false);
 
   const got = await client.getPrompt({ name: 'track_intent', arguments: { intentId: INTENT_ID } });
   const content = got.messages[0].content as { type: string; text: string };
@@ -254,4 +273,34 @@ test('with the opt-in set, createBurnerWallet returns only the address and key f
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
+});
+
+test('autonomous mode advertises the agent toolset and its own instructions', async () => {
+  const wallet = {
+    address: WALLET, source: 'test',
+    simulate: async () => undefined, send: async () => { throw new Error('unused'); },
+    allowance: async () => 0n, nativeBalance: async () => 0n, signMessage: async () => '0x',
+  };
+  const stateDir = mkdtempSync(join(tmpdir(), 'srv-'));
+  const client = await connect(testConfig({
+    executionMode: 'autonomous',
+    agentWallet: wallet,
+    autonomous: {
+      signer: { kind: 'env', privateKey: '0x' }, stateDir, rpcUrls: new Map(), confirmTimeoutMs: 1000,
+      guardrails: { maxTxUsd: 1, maxDailyUsd: 1, maxSlippageBps: 50, pauseFile: `${stateDir}/PAUSE` },
+    },
+  }));
+  assert.equal(client.getInstructions(), AUTONOMOUS_INSTRUCTIONS);
+  const names = (await client.listTools()).tools.map((t) => t.name);
+  for (const tool of ['executeAndSend', 'confirmSubmitted', 'agentWalletStatus']) assert.ok(names.includes(tool), tool);
+  const send = (await client.listTools()).tools.find((t) => t.name === 'executeAndSend');
+  assert.equal(send?.annotations?.destructiveHint, true);
+
+  // The wallet-mode prompts say "you never sign", which is false here.
+  const prompts = (await client.listPrompts()).prompts.map((p) => p.name).sort();
+  assert.deepEqual(prompts, ['autonomous_swap', 'track_intent']);
+
+  const status = await client.callTool({ name: 'agentWalletStatus', arguments: {} });
+  assert.notEqual(status.isError, true, JSON.stringify(status.content));
+  assert.equal((status.structuredContent as { address: string }).address, WALLET);
 });

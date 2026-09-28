@@ -110,6 +110,10 @@ function retryHintFor(tool: string | undefined, code: string): string | undefine
     return 'Retry with the same idempotencyKey. Without one, a retry after ' +
       `${code === 'TIMEOUT' ? 'a timeout' : 'this error'} can open a second intent.`;
   }
+  if (tool === 'executeAndSend') {
+    // It returns, never throws, once anything is broadcast.
+    return 'Nothing was sent. Retry with the same idempotencyKey.';
+  }
   if (tool === 'submitIntentAction') {
     return 'The action may already have been recorded. Check status before retrying; a retry needs a new signature and nonce.';
   }

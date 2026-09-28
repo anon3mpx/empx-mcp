@@ -9,7 +9,7 @@ basket lifecycle state stay centralized in the backend.
 
 ## Status
 
-- Package: `empx-mcp@0.2.1` (MIT)
+- Package: `empx-mcp@0.3.0` (MIT)
 - Transport: stdio
 - Runtime: Node.js 18+
 - Backend contract: cross-chain Partner API `/partner/v1`
@@ -51,14 +51,85 @@ Add the server to your MCP client config:
 | `EMPX_X402_PAYMENT_KEY` | When `x402` | Payment wallet private key for x402 RPC. |
 | `EMPX_X402_MAX_PAYMENT_PER_CALL_RAW` | No | Optional per-call x402 payment cap in raw units. |
 | `EMPX_HTTP_TIMEOUT_MS` | No | Deadline for Partner API and StatusAPI HTTP calls. Defaults to `30000`. MCP cancellation aborts in-flight fetches. |
-| `EMPX_TOOLSETS` | No | Comma list limiting the advertised tools: `swap`, `basket`, `discovery`, `pricing`, `wallet`, `localSwap`, `erc7683`. Defaults to all. Prompts and resources whose tools are disabled are hidden too. |
+| `EMPX_TOOLSETS` | No | Comma list limiting the advertised tools: `swap`, `basket`, `discovery`, `pricing`, `wallet`, `localSwap`, `erc7683`, `agent`. Defaults to all (`agent` only in autonomous mode). Prompts and resources whose tools are disabled are hidden too. |
 | `EMPX_TOOL_TIMEOUT_MS` | No | Deadline for local SDK tools, whose RPC calls `EMPX_HTTP_TIMEOUT_MS` does not cover. Defaults to `45000`, under the usual 60s client timeout. |
 | `EMPX_ENABLE_BURNER_WALLET` | No | `1` enables `createBurnerWallet`. Off by default because it writes private keys to disk. |
 | `EMPX_BURNER_WALLET_DIR` | No | Where `createBurnerWallet` writes key files. Defaults to `~/.empx-mcp/wallets`. |
 | `EMPX_READ_ONLY` | No | `1` hides and refuses every tool with side effects (`execute`, `executeBasket`, basket leg actions, `erc7683Open`, `submitIntentAction`). |
+| `EMPX_EXECUTION_MODE` | No | `wallet` (default) or `autonomous`. See [Execution modes](#execution-modes). |
 
 `EMPX_RPC_MODE` affects local SDK-backed helpers only. Transaction-bearing tools
 use cross-chain's Partner API and rely on backend RPC configuration.
+
+## Execution modes
+
+The operator picks the mode in the server's env. An agent cannot switch modes
+with a tool argument.
+
+### `wallet` (default): the agent proposes, the user signs
+
+The server never holds a key. `execute` returns the transactions plus:
+
+- `executionPlan`: `{ kind, chainId, approvals[], txs[], expiresAt?, intentId?, autonomousSupported }`.
+  Grant each approval only if the current allowance is short, then send `txs`
+  in order.
+- `walletSendCalls`: the same plan as EIP-5792 `wallet_sendCalls` params, for
+  wallets and harnesses that batch.
+
+Some tokens (USDT on Ethereum, for example) revert when an allowance is
+changed from one non-zero value to another. If the wallet already has a
+partial allowance for such a token, approve 0 first.
+
+Hosts prompt before tools with side effects (they carry `destructiveHint` /
+`readOnlyHint: false`). This mode covers browser wallets, hardware wallets
+and anything else that keeps the key with the user.
+
+### `autonomous`: the agent wallet signs, with no prompt per trade
+
+For bots and swarms. The server loads an agent wallet at startup and exposes
+the `agent` toolset:
+
+| Tool | What it does |
+|---|---|
+| `executeAndSend` | Runs guardrails, then `execute` for the agent wallet, approvals (exact, only if needed, with a reset to 0 first when a partial allowance is left over), an eth_call simulation and the send. For cross-chain it also sends the signed `submitted` acknowledgement. Takes a required `idempotencyKey` (persisted, 24h). |
+| `confirmSubmitted` | Re-sends the `submitted` acknowledgement when `executeAndSend` returned `funded-unacknowledged`. |
+| `agentWalletStatus` | Address, pause state, 24h spend, remaining budget, guardrails, and the native balance if you pass a chain. |
+
+Output always goes to the agent wallet. Refund addresses, custom recipients
+and BTC/SOL/DOGE destinations are refused, so a prompt-injected agent cannot
+send funds elsewhere. Routes that need non-EVM funding or multi-step signing
+fail with `UNSUPPORTED_ROUTE` before anything is sent.
+
+Errors thrown by `executeAndSend` mean nothing was broadcast. Once anything is
+broadcast it returns a result instead: `completed`, `settling`,
+`funded-unacknowledged`, `pending`, `failed` or `unknown`, with every
+transaction hash and a `nextStep`.
+
+| Variable | Required | Purpose |
+|---|---:|---|
+| `EMPX_SIGNER_KEY_FILE` | One of | An encrypted V3 keystore (your own wallet, e.g. from `cast wallet import` or geth) or a `createBurnerWallet` file. |
+| `EMPX_SIGNER_PASSWORD_FILE` | For keystores | File holding the keystore password. `EMPX_SIGNER_PASSWORD` also works but puts the password in the host config. |
+| `EMPX_SIGNER_PRIVATE_KEY` | One of | Raw key. Discouraged: MCP host configs are often plain text. Logs a warning. |
+| `EMPX_AGENT_ID` | Yes | Required in this mode so the Partner API AgentPolicyGuard also checks every trade. |
+| `EMPX_SIGNER_MAX_TX_USD` | Yes | Per-trade cap: the input token plus any native value the transactions send. |
+| `EMPX_SIGNER_MAX_DAILY_USD` | Yes | Rolling 24h cap, persisted across restarts. |
+| `EMPX_SIGNER_MAX_SLIPPAGE_BPS` | No | Same-chain slippage ceiling. Defaults to `100`. |
+| `EMPX_SIGNER_ALLOWED_CHAINS` | No | e.g. `1,8453`. Applies to both the source and destination chain. |
+| `EMPX_SIGNER_ALLOWED_TOKENS` | No | e.g. `8453:0x8335...,1:NATIVE`. Applies to both the input and output token. |
+| `EMPX_SIGNER_PAUSE_FILE` | No | While this file exists, nothing is signed. Defaults to `<state dir>/PAUSE`. |
+| `EMPX_SIGNER_STATE_DIR` | No | Spend ledger, idempotency records and the wallet lock. Defaults to `~/.empx-mcp/state`. |
+| `EMPX_SIGNER_RPC_URLS` | No | `chainId=url,...` RPCs used for signing. Every RPC's `eth_chainId` is checked before first use. |
+| `EMPX_SIGNER_CONFIRM_TIMEOUT_MS` | No | How long to wait for each receipt. Defaults to `120000`. |
+
+Notes for swarms:
+
+- **One wallet per process.** A lock file enforces this. Shared keys race on
+  nonces.
+- **Local caps are per agent.** A cap across a whole swarm needs the Partner
+  API AgentPolicyGuard, keyed by `EMPX_AGENT_ID`.
+- **Trades are valued before sending** by routing the actual amount to the
+  chain's stable coin. If valuation fails, the trade is refused
+  (`VALUATION_FAILED`).
 
 ## Active Tools
 
@@ -97,10 +168,14 @@ second cross-chain intent. The dedupe is in-process: the Partner API's
 
 ## Prompts and Resources
 
+Prompts are mode-aware. The wallet-mode prompts tell the model it never
+signs, so autonomous mode offers only `track_intent` and `autonomous_swap`.
+
 | Prompt | Flow |
 |---|---|
 | `cross_chain_swap` | Resolve tokens, quote, `execute`, fund, `submitIntentAction`, track. |
-| `track_intent` | Report an intent's state and the next step. |
+| `track_intent` | Report an intent's state and the next step. Both modes. |
+| `autonomous_swap` | Autonomous mode only: check budget, resolve, quote, `executeAndSend`, acknowledge if needed, track. |
 | `liquidate_wallet` | `scanWallet`, then a `wallet-liquidator` basket through to per-leg acknowledgement. |
 | `rebalance_portfolio` | Value holdings with `getQuoteUSD`, then quote and execute a rebalance basket. |
 
@@ -128,7 +203,9 @@ Partner API codes such as `POLICY_VIOLATION` or `NO_ROUTE` pass through as
 `code`. Server-side codes: `INVALID_ARGUMENTS`, `TOOL_DISABLED`,
 `UNKNOWN_TOOL`, `IDEMPOTENCY_KEY_REUSED`, `TIMEOUT`, `CANCELLED`,
 `ENDPOINT_NOT_AVAILABLE`, `RPC_UNAVAILABLE`, `RPC_CALL_FAILED`,
-`TOOL_ERROR`. A retryable error on a call with side effects also carries a
+`TOOL_ERROR`. Autonomous mode adds `GUARDRAIL_VIOLATION`, `SIGNER_PAUSED`,
+`VALUATION_FAILED`, `UNSUPPORTED_ROUTE`, `UNSAFE_PLAN`, `SIMULATION_FAILED`,
+`INSUFFICIENT_FUNDS`, `RPC_WRONG_CHAIN` and `ACK_FAILED`. A retryable error on a call with side effects also carries a
 `hint`, e.g. to retry `execute` with the same `idempotencyKey`.
 
 ## Deferred
@@ -142,7 +219,9 @@ Partner API codes such as `POLICY_VIOLATION` or `NO_ROUTE` pass through as
 
 - Uses the low-level `Server` class from `@modelcontextprotocol/sdk` so existing
   JSON Schema tool definitions can be returned directly over MCP.
-- The server never signs or broadcasts transactions.
+- In `wallet` mode the server never signs or broadcasts transactions. Only
+  `EMPX_EXECUTION_MODE=autonomous` loads a key, and only the `agent` toolset
+  uses it.
 - Every tool carries MCP annotations (`readOnlyHint`, `destructiveHint`,
   `idempotentHint`, `openWorldHint`, `title`) from `src/toolAnnotations.ts`, so
   hosts can auto-approve reads and prompt on side effects.

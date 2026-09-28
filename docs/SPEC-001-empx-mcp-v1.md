@@ -1,6 +1,6 @@
 # SPEC-001 — empx-mcp v1 (stdio, existing tool surface)
 
-**Status:** v1 implementation refreshed against current Ruflo Partner API contracts on
+**Status:** v1 implementation refreshed against current cross-chain Partner API contracts on
 2026-08-21. Not yet published to npm.
 **Date:** 2026-08-15; refreshed 2026-08-21.
 **Related:** `D:\empx\EMPX-MCP-SERVER-SKETCH.md` (2026-08-08 design sketch this spec formalizes
@@ -14,7 +14,7 @@ MCP research + EmpX's own robustness audit this spec builds on)
 `empx-mcp` is a standalone npm package: a Model Context Protocol server that exposes EmpX
 agent tools to any MCP-aware host (Claude Code, Codex, Claude Desktop). It is a **thin routing
 layer**, not new product logic: transaction-bearing quote, execute, basket, simulate, and
-ERC-7683 calls go through Ruflo's Partner API so partner auth, rate limits, and
+ERC-7683 calls go through cross-chain's Partner API so partner auth, rate limits, and
 AgentPolicyGuard can apply before calldata is returned. Local-only helpers such as burner
 wallet creation remain in-process. No custody, ever: every tool returns calldata for the
 caller's own signer and never signs or broadcasts anything itself.
@@ -34,7 +34,7 @@ package source (v1.30.0, confirmed live via `npm view`), not assumed from the 20
 
 | Piece | Evidence |
 |---|---|
-| Active MCP schemas (`execute`, `quote`, `simulate`, `status`, `basket`, `multiswap`, `erc7683Resolve`, `erc7683Open`, `scanWallet`, `executeBasket`, basket lifecycle helpers, `createBurnerWallet`) | `src/toolSchemas.ts`, refreshed against current Ruflo Partner API routes |
+| Active MCP schemas (`execute`, `quote`, `simulate`, `status`, `basket`, `multiswap`, `erc7683Resolve`, `erc7683Open`, `scanWallet`, `executeBasket`, basket lifecycle helpers, `createBurnerWallet`) | `src/toolSchemas.ts`, refreshed against current cross-chain Partner API routes |
 | Multi-framework export pattern already proven (`getOpenAITools`, `getClaudeTools`, `getLangChainSchemas`) | `empx-swap-sdk/src/agent/schemas.ts:377-418` — same `TOOL_SCHEMAS` reshaped per framework; `toMcpTool()` is the same kind of adapter |
 | Burner wallet, purpose-built for headless agents, never persists keys | `empx-swap-sdk/src/wallet.ts:20-40`, verified zero persistence anywhere in repo (2026-08-15 robustness audit) |
 | Existing auth: `x-api-key` **header**, `agentId` is a **body field**, not a header | `empx-cross-bridge/src/vps/api/PartnerAPI.ts:103` (`req.headers['x-api-key']`), `:251,338,365,427,483,524,584,743` (`body.agentId`) |
@@ -68,9 +68,9 @@ documenting it here so the next session doesn't rediscover this the hard way.
 
 ### Current prerequisite boundary
 
-The Partner basket endpoints are production-complete in Ruflo but may not be live in every
+The Partner basket endpoints are production-complete in cross-chain but may not be live in every
 environment yet. `empx-mcp` keeps those routes ready and calls the current basket plan/status
-lifecycle contract. Deployments still need the Ruflo basket API enabled before those tools work
+lifecycle contract. Deployments still need the cross-chain basket API enabled before those tools work
 against a live Partner API.
 
 ---
@@ -116,19 +116,19 @@ lifecycle state.
 ## 4. Tool surface — v1 exposes the production-backed subset
 
 The tool-name-to-route mapping is **not** a simple derivation. The MCP server tracks the
-current Ruflo Partner API rather than the older handoff's vendored schema snapshot.
+current cross-chain Partner API rather than the older handoff's vendored schema snapshot.
 
 | Tool | Backend | Notes |
 |---|---|---|
-| `execute` | same-chain via `POST /swap-single-chain`; cross-chain via `POST /quote` then `POST /quote/select` | Same-chain execution intentionally goes through Ruflo now, not local SDK routing, so partner quota and AgentPolicyGuard apply before calldata is returned. |
+| `execute` | same-chain via `POST /swap-single-chain`; cross-chain via `POST /quote` then `POST /quote/select` | Same-chain execution intentionally goes through cross-chain now, not local SDK routing, so partner quota and AgentPolicyGuard apply before calldata is returned. |
 | `quote` | `POST /quote` | Does **not** read `agentId` at all (`quoteCodec.ts:34-50` never copies it) — no policy check on this route, which is correct since it's non-committing. |
-| `simulate` | `POST /simulate` | Forwards `agentId` in the body when configured or supplied per-call, so Ruflo can include the read-only policy check without reserving spend. |
+| `simulate` | `POST /simulate` | Forwards `agentId` in the body when configured or supplied per-call, so cross-chain can include the read-only policy check without reserving spend. |
 | `status` | `GET /intent/:id` | The tool's own `inputSchema` (`agentTools.ts:179-185`, regex `^0x[0-9a-fA-F]{64}$`) confirms this is the cross-chain-intent route, not `GET /basket/:basketId/status` (different ID format, `bkt_...`). |
 | `basket` | `POST /basket/quote` | Quote-only, no calldata built — correctly has no policy check (nothing spends money on a quote). |
 | `multiswap` | same `POST /basket/quote`, with `mode:'multi-to-one'` forced | No separate route exists — confirmed by reading `agentTools.ts:261-275`, it's a schema-only convenience wrapper. |
 | `executeBasket` | `POST /basket/:basketId/plan` | Creates a plan from a persisted basket quote. It does not send replacement basket payloads and forwards `Idempotency-Key`. |
 | `basketCapabilities`, `basketStatus`, `basketLegSubmitted`, `basketLegRetry` | `GET /basket/capabilities`, `GET /basket/:basketId/status`, `POST /basket/:basketId/legs/:legId/submitted`, `POST /basket/:basketId/legs/:legId/retry` | Kept ready for the production-complete Partner basket surface even if that surface is not live in every environment yet. |
-| `erc7683Resolve`, `erc7683Open` | `POST /erc7683/resolve`, `POST /erc7683/open` | Ruflo applies policy checks for the readable `orderDataJson` input shape; ABI-only order shapes remain outside that check. |
+| `erc7683Resolve`, `erc7683Open` | `POST /erc7683/resolve`, `POST /erc7683/open` | cross-chain applies policy checks for the readable `orderDataJson` input shape; ABI-only order shapes remain outside that check. |
 | `scanWallet` | `POST /wallet/scan` | Read-only, no policy check needed. |
 | `createBurnerWallet` | `empx-swap-sdk`'s `createBurnerWallet()` (local, in-process) | No network hop, no auth needed for this call itself. |
 
@@ -191,6 +191,12 @@ reliable or not:
   raw HTTP API today. A deliberate per-integrator config choice, not a silent gap — documented
   plainly in the package README.
 
+> **Superseded in part (2026-09-26):** non-custodial remains the default
+> (`EMPX_EXECUTION_MODE=wallet`), but operators can opt into
+> `EMPX_EXECUTION_MODE=autonomous`, where the server signs from an agent
+> wallet inside required guardrails. See the README "Execution modes" section.
+> The text below describes wallet mode.
+
 **No custody, ever.** Matches every non-custodial MCP pattern the 2026-08-15 research confirmed
 across 1inch, LI.FI, and Jupiter's Agent Skills — tools return `{to, data, value, chainId}` (or
 an ordered batch), the MCP *client's* own wallet signs. `empx-mcp` never holds a private key,
@@ -200,7 +206,7 @@ agent — return it to the signer."*
 ### RPC choice — `EMPX_RPC_MODE`, three real options
 
 This only affects local SDK-backed helpers such as `createBurnerWallet` and any future local
-helper. Transaction-bearing tools use Ruflo's Partner API and are unaffected by this setting.
+helper. Transaction-bearing tools use cross-chain's Partner API and are unaffected by this setting.
 `loadConfig()` validates the mode at startup and fails loud on a missing required field, rather
 than silently falling back.
 

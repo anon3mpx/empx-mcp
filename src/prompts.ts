@@ -9,6 +9,11 @@
 // Prompt arguments are always strings on the wire. `tools` lists what a prompt
 // depends on; a prompt is hidden when EMPX_TOOLSETS / EMPX_READ_ONLY disable
 // any of them. server.test.ts checks every listed tool exists.
+//
+// `modes` says which EMPX_EXECUTION_MODE a prompt belongs to (default: wallet
+// only). The wallet-mode prompts tell the model it never signs, which is false
+// in autonomous mode, so they are hidden there.
+import type { ExecutionMode } from './config.js';
 
 export interface PromptArgument {
   name: string;
@@ -22,6 +27,8 @@ export interface EmpxPrompt {
   description: string;
   arguments: PromptArgument[];
   tools: readonly string[];
+  /** Execution modes this prompt is offered in. Undefined means wallet only. */
+  modes?: readonly ExecutionMode[];
   render: (args: Record<string, string>) => string;
 }
 
@@ -61,9 +68,10 @@ ${NEVER_SIGN}`,
     description: 'Report where a cross-chain intent is and what, if anything, needs doing.',
     arguments: [{ name: 'intentId', description: 'bytes32 intent id (0x + 64 hex)', required: true }],
     tools: ['status'],
+    modes: ['wallet', 'autonomous'],
     render: (a) => `Check cross-chain intent ${a.intentId} with status.
 
-Tell me its state in one line. If srcTxHash is empty, the intent was probably never reported as funded: say so, and that it needs submitIntentAction with action 'submitted'. If it failed, say whether canRequestRefund or canCancel is true and what the next step is. If it is in progress, give the ETA.`,
+Tell me its state in one line. If srcTxHash is empty, the intent was probably never reported as funded: say so, and that it needs its 'submitted' acknowledgement (confirmSubmitted if this server is in autonomous mode, otherwise buildIntentActionMessage and submitIntentAction). If it failed, say whether canRequestRefund or canCancel is true and what the next step is. If it is in progress, give the ETA.`,
   },
 
   liquidate_wallet: {
@@ -109,6 +117,29 @@ ${NEVER_SIGN}`,
 
 ${NEVER_SIGN}`,
   },
+};
+
+PROMPTS.autonomous_swap = {
+  name: 'autonomous_swap',
+  title: 'Autonomous swap (agent wallet)',
+  description: 'Swap from the agent wallet, same-chain or cross-chain, and see it through to settlement.',
+  arguments: [
+    { name: 'fromChainId', description: 'Source chain id, e.g. 8453', required: true },
+    { name: 'fromToken', description: 'Source token symbol or address', required: true },
+    { name: 'amount', description: 'Amount in human units, e.g. 1.5', required: true },
+    { name: 'toChainId', description: 'Destination chain id (EVM)', required: true },
+    { name: 'toToken', description: 'Destination token symbol or address', required: true },
+  ],
+  tools: ['agentWalletStatus', 'findTokens', 'quote', 'executeAndSend', 'confirmSubmitted', 'status'],
+  modes: ['autonomous'],
+  render: (a) => `From the agent wallet, swap ${a.amount} ${a.fromToken} on chain ${a.fromChainId} to ${a.toToken} on chain ${a.toChainId}.
+
+1. agentWalletStatus: stop and tell me if trading is paused or the remaining daily budget is too small.
+2. Resolve both tokens with findTokens on their own chains, and convert ${a.amount} to raw units with the source token's decimals.
+3. Call quote and report the expected output, fees and ETA in one short summary.
+4. Call executeAndSend with a fresh idempotencyKey. If it throws, nothing was sent: report the error code; retry with the SAME key only if the error is retryable. Never try to work around GUARDRAIL_VIOLATION or SIGNER_PAUSED.
+5. Read the result status. completed: report the output. settling: poll status with intentId until settled or failed. funded-unacknowledged: call confirmSubmitted with intentId and the fund transaction hash, then poll status. pending, failed or unknown: report the transaction hashes and nextStep, and do not start a new trade for this request.
+6. Finish with the transaction hashes and the final state.`,
 };
 
 export function renderPrompt(prompt: EmpxPrompt, args: Record<string, string> | undefined): string {
