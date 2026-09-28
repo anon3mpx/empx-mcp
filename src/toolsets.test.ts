@@ -22,8 +22,16 @@ test('every tool belongs to exactly one toolset', () => {
 
 test('no toolsets and not read-only enables everything except opt-in tools', () => {
   const enabled = enabledToolNames(testConfig(), ALL);
-  assert.equal(enabled.size, ALL.length - 1);
+  assert.equal(enabled.size, ALL.length - 1 - TOOLSETS.agent.length);
   assert.equal(enabled.has('createBurnerWallet'), false);
+  for (const tool of TOOLSETS.agent) assert.equal(enabled.has(tool), false, `${tool} is autonomous-only`);
+});
+
+test('the agent toolset appears only in autonomous mode', () => {
+  const enabled = enabledToolNames(testConfig({ executionMode: 'autonomous' }), ALL);
+  for (const tool of TOOLSETS.agent) assert.ok(enabled.has(tool), `${tool} should be enabled`);
+  const walletMode = enabledToolNames(testConfig({ executionMode: 'wallet' }), ALL);
+  for (const tool of TOOLSETS.agent) assert.equal(walletMode.has(tool), false);
 });
 
 test('createBurnerWallet needs EMPX_ENABLE_BURNER_WALLET, and read-only still hides it', () => {

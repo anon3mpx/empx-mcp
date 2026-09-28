@@ -1,5 +1,50 @@
 # Changelog
 
+## 0.3.0
+
+### Added
+
+- **Execution modes (`EMPX_EXECUTION_MODE`).** `wallet` (the default) keeps
+  today's behaviour: the server returns transactions and the user's wallet
+  signs them. `autonomous` loads an agent wallet and signs and broadcasts
+  from it, with no per-trade approval, for bots and swarms.
+- **`execute` returns `executionPlan` and `walletSendCalls`.** The plan lists
+  the approvals, then the transactions to send, for every Partner API
+  response shape (same-chain, router intent, provider-direct). The approvals
+  include ones the backend leaves implicit. `walletSendCalls` carries the same
+  plan as an EIP-5792 `wallet_sendCalls` batch. The Partner API fields are
+  unchanged.
+- **Autonomous toolset (`agent`):** `executeAndSend`, `confirmSubmitted`,
+  `agentWalletStatus`. It is only listed when `EMPX_EXECUTION_MODE=autonomous`.
+- **Agent wallet sources:** an encrypted V3 keystore (`EMPX_SIGNER_KEY_FILE`
+  + `EMPX_SIGNER_PASSWORD_FILE`), a `createBurnerWallet` file, or
+  `EMPX_SIGNER_PRIVATE_KEY`, which logs a warning. Only one process may use
+  a wallet at a time (lock file).
+- **Guardrails that autonomous mode requires:**
+  - Caps: `EMPX_SIGNER_MAX_TX_USD` and `EMPX_SIGNER_MAX_DAILY_USD`. The
+    rolling 24h spend is persisted, so a restart does not reset it.
+  - `EMPX_AGENT_ID` is required.
+  - Optional chain and token allowlists.
+  - Max slippage.
+  - Pause file.
+  - An eth_call simulation runs before each send.
+  - Checks on the backend's plan: approvals only for the input token, never
+    above the trade amount, and the plan must not have expired.
+- **USDT-style tokens:** when the agent wallet has a leftover non-zero
+  allowance that is too small, `executeAndSend` resets it to 0 before
+  approving (step `approval-reset`), because these tokens revert on a
+  non-zero to non-zero change.
+- **`autonomous_swap` prompt:** the `executeAndSend` flow, from checking the
+  budget to settlement.
+
+### Changed
+
+- The server instructions depend on the mode.
+- Prompts depend on the mode. `cross_chain_swap`, `liquidate_wallet` and
+  `rebalance_portfolio` tell the model it never signs, so they are hidden in
+  autonomous mode. `track_intent` is offered in both modes.
+- `EMPX_EXECUTION_MODE=autonomous` refuses to start alongside `EMPX_READ_ONLY=1`.
+
 ## 0.2.1
 
 Documentation-only release. No behaviour change.

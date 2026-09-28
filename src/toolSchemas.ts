@@ -99,7 +99,7 @@ const basketInputItemSchema = {
 // into a client-side error. So these list the fields agents act on, with types
 // only where the backend always sends that type, and no `required` or `enum`:
 // a new backend status or an omitted field must not break a working call.
-// Field lists checked 2026-09-24 against ruflo/partner.openapi.json (EMPX Partner
+// Field lists checked 2026-09-24 against cross-chain/partner.openapi.json (EMPX Partner
 // API 1.1.0) and against live partners.crosschain.empx.io responses for quote,
 // simulate, status and basketStatus. Live /quote already differs from the spec
 // (estimatedPartnerEarnings, destinationGasDecision, rebateBalances are not in
@@ -142,6 +142,18 @@ const executeOutputSchema = {
       description: 'Cross-chain, native-asset (Garden) routes only: { submissionToken, recoveryToken? }. Keep it; the funding step needs it.',
     },
     partnerEarnings: partnerEarningsSchema,
+    executionPlan: {
+      type: 'object',
+      description:
+        'Normalised plan: { kind, chainId, approvals[{token,spender,amount}], txs[{to,data,value}], expiresAt?, ' +
+        'autonomousSupported, unsupportedReason? }. Grant each approval only if the allowance is short, then send txs in order.',
+    },
+    walletSendCalls: {
+      type: 'object',
+      description:
+        'EIP-5792 wallet_sendCalls params (approvals then txs). Present when the route is plain EVM transactions. ' +
+        'Wallets without batching send `calls` one at a time, in order.',
+    },
   },
 } as const;
 
@@ -883,6 +895,111 @@ const LOCAL_TOOLS: Record<string, EmpxToolSchema> = {
         warnings: { type: 'array', items: { type: 'string' } },
       },
       required: ['strategy', 'swap', 'tradeInfo', 'warnings'],
+    },
+  },
+
+  executeAndSend: {
+    name: 'executeAndSend',
+    description:
+      'AUTONOMOUS MODE ONLY. Runs execute for the agent wallet, then signs and broadcasts it: approvals (exact ' +
+      'amount, only if needed, reset to 0 first when a partial allowance is left over), an eth_call simulation, the swap or funding transaction, and for cross-chain the ' +
+      "signed 'submitted' acknowledgement. Output always goes to the agent wallet. Refused before sending if " +
+      'the operator guardrails fail (per-trade and 24h USD caps, chain/token allowlists, max slippage, pause file). ' +
+      "Result status: 'completed' (same-chain confirmed), 'settling' (cross-chain funded and acknowledged, poll " +
+      "status), 'funded-unacknowledged' (call confirmSubmitted), 'pending' (broadcast, not yet confirmed), " +
+      "'failed', or 'unknown'. Never retry a trade that returned a result with a new key before checking its " +
+      'transactions: a result means something may already be on-chain.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        from: fromSchema,
+        to: {
+          type: 'object',
+          properties: {
+            chainId: chainIdSchema,
+            token: {
+              type: 'string',
+              pattern: '^(0x[0-9a-fA-F]{40}|NATIVE)$',
+              description: 'dst token address, or "NATIVE". Non-EVM destinations are not supported here.',
+            },
+          },
+          required: ['chainId', 'token'],
+          additionalProperties: false,
+        },
+        idempotencyKey: {
+          type: 'string',
+          minLength: 1,
+          maxLength: 200,
+          description:
+            'Required. A retry with the same key and arguments within 24h returns the first result instead of ' +
+            'trading again, including after a server restart. Use a new key per trade.',
+        },
+        slippageBps: {
+          ...slippageBpsSchema,
+          description: 'Same-chain only. Capped by EMPX_SIGNER_MAX_SLIPPAGE_BPS. Defaults to 50 or the cap, whichever is lower.',
+        },
+        urgency: { type: 'string', enum: ['fast', 'normal', 'patient'], default: 'normal' },
+        routing: { type: 'string', enum: ['hop', 'auto', 'split'], default: 'auto' },
+        maxSplits: { type: 'integer', minimum: 2, maximum: 4, default: 3 },
+        minSavingsBps: { type: 'integer', minimum: 0, maximum: 1000, default: 10 },
+      },
+      required: ['from', 'to', 'idempotencyKey'],
+    },
+    outputSchema: {
+      type: 'object',
+      properties: {
+        status: { type: 'string' },
+        mode: { type: 'string' },
+        wallet: { type: 'string' },
+        usd: { type: 'number', description: 'Value counted against the spend caps.' },
+        transactions: {
+          type: 'array',
+          description: 'Every transaction broadcast, in order: { step, chainId, hash, status, blockNumber? }.',
+          items: { type: 'object' },
+        },
+        intentId: { type: 'string' },
+        acknowledged: { type: 'boolean' },
+        nextStep: { type: 'string' },
+      },
+    },
+  },
+
+  confirmSubmitted: {
+    name: 'confirmSubmitted',
+    description:
+      "AUTONOMOUS MODE ONLY. Signs and sends the 'submitted' acknowledgement for an intent the agent wallet " +
+      'funded. Use it when executeAndSend returned funded-unacknowledged or pending (after the funding tx confirms).',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        intentId: { type: 'string', pattern: '^0x[0-9a-fA-F]{64}$' },
+        srcTxHash: { type: 'string', pattern: '^0x[0-9a-fA-F]{64}$', description: 'The funding transaction hash.' },
+      },
+      required: ['intentId', 'srcTxHash'],
+    },
+  },
+
+  agentWalletStatus: {
+    name: 'agentWalletStatus',
+    description:
+      'AUTONOMOUS MODE ONLY. The agent wallet address, whether trading is paused, USD spent in the last 24h, ' +
+      'what remains under the daily cap, and the guardrails in force. Pass chainId to include the native balance.',
+    inputSchema: {
+      type: 'object',
+      properties: { chainId: chainIdSchema },
+    },
+    outputSchema: {
+      type: 'object',
+      properties: {
+        address: { type: 'string' },
+        keySource: { type: 'string' },
+        paused: { type: 'boolean' },
+        spentLast24hUsd: { type: 'number' },
+        remainingDailyUsd: { type: 'number' },
+        guardrails: { type: 'object' },
+        nativeBalance: { type: 'string' },
+      },
+      required: ['address', 'paused', 'spentLast24hUsd', 'remainingDailyUsd'],
     },
   },
 };

@@ -5,10 +5,11 @@
 // how the tools relate, and which multi-step flows must be completed. Keep it
 // short -- some hosts truncate long instructions -- and keep tool names in
 // sync with TOOL_SCHEMAS (server.test.ts checks every name mentioned exists).
+import type { EmpxMcpConfig } from './config.js';
 
 export const SERVER_INSTRUCTIONS = `EmpX: same-chain and cross-chain swaps across EVM chains, plus BTC/SOL/DOGE destinations.
 
-This server never signs or broadcasts. Tools that return transactions (execute, prepareWalletSwap, executeBasket, erc7683Open) hand them to the user's signer. Do not try to send them yourself.
+This server never signs or broadcasts. Tools that return transactions (execute, prepareWalletSwap, executeBasket, erc7683Open) hand them to the user's signer. Do not try to send them yourself. execute also returns executionPlan (approvals, then transactions, in order) and walletSendCalls (an EIP-5792 batch) for the wallet.
 
 Amounts are raw integer strings in the token's smallest unit. Token addresses differ per chain: resolve them with findTokens (it also returns decimals). Use listChains, not getSupportedChains, which is very large.
 
@@ -28,3 +29,23 @@ Baskets (many-to-one, one-to-many, rebalances): basket or multiswap to quote, ex
 The operator may disable some tools; only call tools that are listed.
 
 Errors that name a field are argument errors: fix the argument and retry. ENDPOINT_NOT_AVAILABLE means the backend has no such route on this deployment, not that the request was wrong; do not retry it.`;
+
+/** Autonomous mode replaces the wallet-mode rules above: the server holds an
+ *  agent wallet and signs itself. */
+export const AUTONOMOUS_INSTRUCTIONS = `EmpX in AUTONOMOUS mode: this server signs and broadcasts from its own agent wallet. No human approves each trade; operator guardrails (USD caps, allowlists, max slippage, a pause file) are enforced on every send.
+
+Trade with executeAndSend. It quotes through the Partner API (partner quota and the agent spend policy apply), approves, simulates, sends, and for cross-chain acknowledges the funding. Output always goes to the agent wallet. Give every trade a new idempotencyKey; reuse it only to retry that same trade.
+
+Read the status in the result:
+- completed: same-chain swap confirmed.
+- settling: cross-chain intent funded and acknowledged. Poll status with intentId until settled or failed.
+- funded-unacknowledged: call confirmSubmitted with intentId and srcTxHash.
+- pending, failed, unknown: read nextStep. Check the transaction hashes before trading again.
+
+Errors thrown by executeAndSend mean nothing was sent. GUARDRAIL_VIOLATION and SIGNER_PAUSED are operator limits: do not try to work around them. Use agentWalletStatus to see remaining daily budget before large trades.
+
+For prices and routes use quote, simulate, getPriceImpact and findTokens as usual. execute and the other calldata tools still work, but their transactions are not sent unless you use executeAndSend.`;
+
+export function serverInstructions(config: EmpxMcpConfig): string {
+  return config.executionMode === 'autonomous' ? AUTONOMOUS_INSTRUCTIONS : SERVER_INSTRUCTIONS;
+}

@@ -2,6 +2,7 @@ import type { EmpxMcpConfig } from '../config.js';
 import { withAgentId } from '../auth.js';
 import { partnerApiPost } from '../partnerApiClient.js';
 import { EmpxToolError } from '../errors.js';
+import { buildExecutionPlan, toWalletSendCalls } from '../executionPlan.js';
 
 interface ExecuteArgs {
   from: { chainId: number; token: string; amount: string };
@@ -66,8 +67,23 @@ function dedupe(key: string, args: Record<string, unknown>, run: () => Promise<u
   return result;
 }
 
+/** Adds `executionPlan` (approvals + transactions in send order) and, when the
+ *  route is plain EVM transactions, `walletSendCalls` (an EIP-5792 batch), so a
+ *  wallet or harness does not have to know every Partner API response shape.
+ *  The raw response fields are kept unchanged alongside. */
 async function executeOnce(config: EmpxMcpConfig, args: Record<string, unknown>) {
   const a = args as unknown as ExecuteArgs;
+  const result = await callPartnerApi(config, a);
+  if (!result || typeof result !== 'object' || Array.isArray(result)) return result;
+  const plan = buildExecutionPlan(a, result);
+  return {
+    ...result,
+    executionPlan: plan,
+    ...(plan.autonomousSupported ? { walletSendCalls: toWalletSendCalls(plan, a.wallet) } : {}),
+  };
+}
+
+async function callPartnerApi(config: EmpxMcpConfig, a: ExecuteArgs): Promise<unknown> {
 
   if (a.from.chainId === a.to.chainId) {
     return partnerApiPost(config, '/swap-single-chain', withAgentId({

@@ -27,6 +27,8 @@ export const TOOLSETS = {
     'getApprovalCalldataForAmount',
   ],
   erc7683: ['erc7683Resolve', 'erc7683Open'],
+  // Autonomous mode only: signs with the agent wallet.
+  agent: ['executeAndSend', 'confirmSubmitted', 'agentWalletStatus'],
 } as const satisfies Record<string, readonly string[]>;
 
 export type Toolset = keyof typeof TOOLSETS;
@@ -49,7 +51,17 @@ export function parseToolsets(raw: string | undefined): ReadonlySet<Toolset> | u
  *  side effect of merely installing the server. */
 const OPT_IN_TOOLS: Record<string, (config: EmpxMcpConfig) => boolean> = {
   createBurnerWallet: (config) => config.burnerWalletEnabled === true,
+  executeAndSend: isAutonomous,
+  confirmSubmitted: isAutonomous,
+  agentWalletStatus: isAutonomous,
 };
+
+/** The agent toolset signs with a server-held key, so it exists only when the
+ *  operator set EMPX_EXECUTION_MODE=autonomous (which also refuses to start
+ *  alongside EMPX_READ_ONLY). */
+function isAutonomous(config: EmpxMcpConfig): boolean {
+  return config.executionMode === 'autonomous';
+}
 
 /** The tool names this server advertises and will dispatch under `config`. */
 export function enabledToolNames(config: EmpxMcpConfig, allTools: readonly string[]): Set<string> {

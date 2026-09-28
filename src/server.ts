@@ -20,13 +20,14 @@ import { runWithAbortSignal } from './partnerApiClient.js';
 import { withDeadline } from './deadline.js';
 import { DEFAULT_TOOL_TIMEOUT_MS } from './config.js';
 import { createArgsValidator, type ArgsValidator } from './validateArgs.js';
-import { SERVER_INSTRUCTIONS } from './instructions.js';
+import { serverInstructions } from './instructions.js';
 import { enabledToolNames } from './toolsets.js';
 import { runWithLogSink, type LogSink } from './requestLog.js';
 import { PROMPTS, renderPrompt, type EmpxPrompt } from './prompts.js';
 import { STATIC_RESOURCES, RESOURCE_TEMPLATES, resolveResource } from './resources.js';
 import { handleQuote, handleSimulate, handleStatus, handleBasket, handleScanWallet } from './tools/simpleTools.js';
 import { handleExecute } from './tools/execute.js';
+import { handleExecuteAndSend, handleConfirmSubmitted, handleAgentWalletStatus } from './tools/executeAndSend.js';
 import { handleMultiswap } from './tools/multiswap.js';
 import {
   handleBasketCapabilities,
@@ -68,7 +69,7 @@ export function createEmpxMcpServer(config: EmpxMcpConfig): Server {
     { name: 'empx-mcp', version: PACKAGE_VERSION },
     {
       capabilities: { tools: {}, prompts: {}, resources: {}, logging: {} },
-      instructions: SERVER_INSTRUCTIONS,
+      instructions: serverInstructions(config),
     },
   );
   const validateArgs = createArgsValidator(TOOL_SCHEMAS);
@@ -81,7 +82,7 @@ export function createEmpxMcpServer(config: EmpxMcpConfig): Server {
     if (TOOL_SCHEMAS[name] && !enabled.has(name)) {
       throw new EmpxToolError(
         'TOOL_DISABLED',
-        `Tool ${name} is disabled on this server (EMPX_TOOLSETS / EMPX_READ_ONLY / EMPX_ENABLE_BURNER_WALLET).`,
+        `Tool ${name} is disabled on this server (EMPX_TOOLSETS / EMPX_READ_ONLY / EMPX_ENABLE_BURNER_WALLET / EMPX_EXECUTION_MODE).`,
       );
     }
     const sink: LogSink = (level, data) => {
@@ -114,7 +115,9 @@ export function createEmpxMcpServer(config: EmpxMcpConfig): Server {
     }
   });
 
-  const promptEnabled = (p: EmpxPrompt) => p.tools.every((t) => enabled.has(t));
+  const mode = config.executionMode ?? 'wallet';
+  const promptEnabled = (p: EmpxPrompt) =>
+    (p.modes ?? ['wallet']).includes(mode) && p.tools.every((t) => enabled.has(t));
 
   server.setRequestHandler(ListPromptsRequestSchema, async () => ({
     prompts: Object.values(PROMPTS).filter(promptEnabled).map((p) => ({
@@ -198,6 +201,9 @@ export const HANDLERS: Record<string, ToolHandler> = {
   scanWallet: handleScanWallet,
   getPositions: handleGetPositions,
   createBurnerWallet: handleCreateBurnerWallet,
+  executeAndSend: handleExecuteAndSend,
+  confirmSubmitted: handleConfirmSubmitted,
+  agentWalletStatus: handleAgentWalletStatus,
 
   findTokens: handleFindTokens,
   listChains: handleListChains,
@@ -243,8 +249,14 @@ const RETRY_SAFE_TOOLS = new Set([
 export const HTTP_BACKED_TOOLS = new Set([
   'execute', 'quote', 'simulate', 'status', 'basket', 'multiswap', 'executeBasket',
   'basketCapabilities', 'basketStatus', 'basketLegSubmitted', 'basketLegRetry',
-  'erc7683Resolve', 'erc7683Open', 'scanWallet', 'submitIntentAction',
+  'erc7683Resolve', 'erc7683Open', 'scanWallet', 'submitIntentAction', 'confirmSubmitted',
 ]);
+
+/** Tools that broadcast and then wait for receipts. An outer deadline would
+ *  report TIMEOUT for a trade that is already on-chain and invite a resend, so
+ *  these bound each wait themselves (EMPX_SIGNER_CONFIRM_TIMEOUT_MS) and
+ *  always report what was sent. */
+export const SELF_TIMED_TOOLS = new Set(['executeAndSend']);
 
 async function dispatch(
   name: string,
@@ -259,7 +271,7 @@ async function dispatch(
   const work = () => (RETRY_SAFE_TOOLS.has(name)
     ? withRpcRetry(() => handler(config, args))
     : handler(config, args));
-  if (HTTP_BACKED_TOOLS.has(name)) return work();
+  if (HTTP_BACKED_TOOLS.has(name) || SELF_TIMED_TOOLS.has(name)) return work();
   return withDeadline(work(), config.toolTimeoutMs ?? DEFAULT_TOOL_TIMEOUT_MS, name, signal);
 }
 
