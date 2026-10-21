@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { TOOL_SCHEMAS } from './toolSchemas.js';
+import { V2_ONLY_TOOLS } from './toolsets.js';
 
 test('active MCP tool surface includes getPositions', () => {
   assert.equal(Object.prototype.hasOwnProperty.call(TOOL_SCHEMAS, 'getPositions'), true);
@@ -72,7 +73,11 @@ test('instructions only mention tools that exist', () => {
 test('tools/list is accepted by the SDK client and carries annotations', async () => {
   const client = await connect();
   const { tools } = await client.listTools();
-  assert.equal(tools.length, Object.keys(TOOL_SCHEMAS).length - 4, 'all but createBurnerWallet and the agent toolset');
+  assert.equal(
+    tools.length,
+    Object.keys(TOOL_SCHEMAS).length - 4 - V2_ONLY_TOOLS.length,
+    'all but createBurnerWallet, the agent toolset and the v2-only tools',
+  );
   const execute = tools.find((t) => t.name === 'execute');
   assert.equal(execute?.annotations?.readOnlyHint, false);
   assert.ok(execute?.outputSchema);

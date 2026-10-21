@@ -11,6 +11,14 @@ export type RpcMode = 'public' | 'private' | 'x402';
  *  signing authority. */
 export type ExecutionMode = 'wallet' | 'autonomous';
 
+/** EMPX_API_MODE. `v1` (default): the Partner API at EMPX_API_URL, unchanged.
+ *  `v2`: cross-chain goes through the V2 API at EMPX_V2_API_URL; same-chain
+ *  swaps stay on the V1 / swap-SDK path in both modes. */
+export type ApiMode = 'v1' | 'v2';
+
+/** The worst trust tier the operator accepts in v2 mode. No default. */
+export type MaxTier = 1 | 2 | 3;
+
 /** Where the autonomous agent wallet's key comes from. Loaded once at startup
  *  by agentWallet.ts; the key itself never enters EmpxMcpConfig. */
 export type SignerSource =
@@ -70,6 +78,14 @@ export interface EmpxMcpConfig {
   executionMode?: ExecutionMode;
   /** Set only when executionMode is 'autonomous'. */
   autonomous?: AutonomousConfig;
+  /** EMPX_API_MODE. Undefined means 'v1'. */
+  apiMode?: ApiMode;
+  /** EMPX_V2_API_URL. Required in v2 mode; there is no built-in V2 host. Host only, no /v2 suffix. */
+  v2BaseUrl?: string;
+  /** EMPX_MAX_TIER. Required in v2 mode. Set by the operator, never by a tool argument. */
+  maxTier?: MaxTier;
+  /** EMPX_V2_EXPLICIT_RAILS. Custodial or explicit-only V2 rails are used only when named here. */
+  v2ExplicitRails?: readonly string[];
   /** The loaded agent wallet. Set by cli.ts after the async key load, never by loadConfig. */
   agentWallet?: import('./agentWallet.js').AgentWallet;
 }
@@ -115,6 +131,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): EmpxMcpConfig 
     throw new Error(`EMPX_EXECUTION_MODE must be "wallet" or "autonomous" -- got "${executionMode}"`);
   }
   const readOnly = parseBool('EMPX_READ_ONLY', env.EMPX_READ_ONLY);
+  const v2 = loadV2Config(env);
   const autonomous = executionMode === 'autonomous' ? loadAutonomousConfig(env, readOnly) : undefined;
 
   return {
@@ -138,6 +155,37 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): EmpxMcpConfig 
     burnerWalletDir: env.EMPX_BURNER_WALLET_DIR || join(homedir(), '.empx-mcp', 'wallets'),
     executionMode,
     autonomous,
+    ...v2,
+  };
+}
+
+/** v1 adds no keys, so a v1 config is exactly what it was before v2 existed. */
+function loadV2Config(env: NodeJS.ProcessEnv): Partial<EmpxMcpConfig> {
+  const apiMode = (env.EMPX_API_MODE || 'v1') as ApiMode;
+  if (apiMode !== 'v1' && apiMode !== 'v2') {
+    throw new Error(`EMPX_API_MODE must be "v1" or "v2" -- got "${apiMode}"`);
+  }
+  if (apiMode === 'v1') return {};
+
+  const url = env.EMPX_V2_API_URL;
+  if (!url || !/^https?:\/\/[^/\s]+/.test(url)) {
+    throw new Error(
+      'EMPX_API_MODE=v2 requires EMPX_V2_API_URL, the host of the V2 API (for example https://api.example.com). ' +
+      'There is no built-in V2 host.',
+    );
+  }
+  const tier = Number(env.EMPX_MAX_TIER);
+  if (!env.EMPX_MAX_TIER || (tier !== 1 && tier !== 2 && tier !== 3)) {
+    throw new Error(
+      'EMPX_API_MODE=v2 requires EMPX_MAX_TIER, the worst trust tier you accept (1, 2 or 3). There is no default.',
+    );
+  }
+  const rails = env.EMPX_V2_EXPLICIT_RAILS?.split(',').map((s) => s.trim()).filter(Boolean);
+  return {
+    apiMode,
+    v2BaseUrl: url,
+    maxTier: tier as MaxTier,
+    ...(rails && rails.length > 0 ? { v2ExplicitRails: rails } : {}),
   };
 }
 

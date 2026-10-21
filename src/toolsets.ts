@@ -10,12 +10,20 @@ import type { EmpxMcpConfig } from './config.js';
 import { TOOL_ANNOTATIONS } from './toolAnnotations.js';
 
 export const TOOLSETS = {
-  swap: ['execute', 'quote', 'simulate', 'status', 'buildIntentActionMessage', 'submitIntentAction'],
+  swap: [
+    'execute', 'quote', 'simulate', 'status', 'buildIntentActionMessage', 'submitIntentAction',
+    // v2 mode only
+    'quoteTransfer', 'commitTransfer', 'transferStatus', 'reportStep', 'submitOrder', 'attachReference',
+  ],
   basket: [
     'basket', 'multiswap', 'executeBasket', 'basketCapabilities', 'basketStatus',
     'basketLegSubmitted', 'basketLegRetry',
   ],
-  discovery: ['findTokens', 'listChains', 'getSupportedChains', 'getTokenDecimals', 'getTokenSymbol'],
+  discovery: [
+    'findTokens', 'listChains', 'getSupportedChains', 'getTokenDecimals', 'getTokenSymbol',
+    // v2 mode only
+    'capabilities',
+  ],
   pricing: [
     'getPriceImpact', 'getTokenPriceUSD', 'getQuoteUSD', 'getMultipleTokenPricesUSD', 'getTradeInfo',
     'estimateAffiliateEarning',
@@ -49,7 +57,18 @@ export function parseToolsets(raw: string | undefined): ReadonlySet<Toolset> | u
 /** Tools that stay off unless the operator opts in, whatever the toolsets.
  *  createBurnerWallet writes private keys to disk, which should never be a
  *  side effect of merely installing the server. */
+/** Tools that exist only against the V2 API (EMPX_API_MODE=v2). */
+export const V2_ONLY_TOOLS: readonly string[] = [
+  'quoteTransfer', 'commitTransfer', 'transferStatus', 'reportStep', 'submitOrder', 'attachReference',
+  'capabilities',
+];
+
+export function isV2Mode(config: EmpxMcpConfig): boolean {
+  return config.apiMode === 'v2';
+}
+
 const OPT_IN_TOOLS: Record<string, (config: EmpxMcpConfig) => boolean> = {
+  ...Object.fromEntries(V2_ONLY_TOOLS.map((t) => [t, isV2Mode])),
   createBurnerWallet: (config) => config.burnerWalletEnabled === true,
   executeAndSend: isAutonomous,
   confirmSubmitted: isAutonomous,

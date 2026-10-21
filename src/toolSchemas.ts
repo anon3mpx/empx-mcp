@@ -16,6 +16,7 @@ import { TOOL_SCHEMAS as SWAP_TOOLS_ALL } from 'empx-swap-sdk';
 import { SQD_POSITION_CHAIN_IDS } from 'empx-swap-sdk/positions/sqd';
 import type { EmpxToolSchema } from './toMcpTool.js';
 import { TOOL_ANNOTATIONS } from './toolAnnotations.js';
+import { V2_TOOLS } from './v2/toolSchemas.js';
 
 const addressSchema = {
   type: 'string',
@@ -1008,6 +1009,8 @@ const MERGED_TOOLS: Record<string, EmpxToolSchema> = {
   ...SWAP_TOOLS,
   ...CROSS_TOOLS,
   ...LOCAL_TOOLS,
+  // v2 mode only: toolsets.ts hides these unless EMPX_API_MODE=v2.
+  ...V2_TOOLS,
 };
 
 export const TOOL_SCHEMAS: Record<string, EmpxToolSchema> = Object.fromEntries(
@@ -1017,4 +1020,4 @@ export const TOOL_SCHEMAS: Record<string, EmpxToolSchema> = Object.fromEntries(
   ]),
 );
 
-export { SWAP_TOOLS, CROSS_TOOLS, LOCAL_TOOLS };
+export { SWAP_TOOLS, CROSS_TOOLS, LOCAL_TOOLS, V2_TOOLS };

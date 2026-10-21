@@ -50,6 +50,19 @@ export const TOOL_ANNOTATIONS: Record<string, ToolAnnotations> = {
   // 'cancel' abandons an in-flight intent and nonces are single-use.
   submitIntentAction: write('Submit signed intent action', { destructiveHint: true, idempotentHint: false }),
 
+  // ── V2 API (v2 mode only) ────────────────────────────────────────────────
+  // commitTransfer creates an intent but is idempotent by Idempotency-Key (the same planId replays).
+  // submitOrder hands a user signature to the relayer; its key is required by the API.
+  // reportStep is proven against the chain and harmless to repeat.
+  commitTransfer: write('Commit a V2 transfer plan', { destructiveHint: false, idempotentHint: true }),
+  submitOrder: write('Submit signed V2 order', { destructiveHint: false, idempotentHint: true }),
+  reportStep: write('Report V2 step transaction', { destructiveHint: false, idempotentHint: true }),
+  attachReference: write('Attach provider reference', { destructiveHint: false, idempotentHint: true }),
+  // quoteTransfer reserves partner quota but commits nothing and expires on its own.
+  quoteTransfer: read('Quote V2 transfer'),
+  transferStatus: read('V2 transfer status'),
+  capabilities: read('V2 capabilities'),
+
   // ── Autonomous mode: the agent wallet signs and broadcasts ──────────────
   // Moves funds irreversibly. The dedupe on idempotencyKey is local (persisted
   // ledger), not a backend guarantee, so idempotentHint stays false.

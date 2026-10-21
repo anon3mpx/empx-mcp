@@ -36,6 +36,10 @@ import {
   handleBasketStatus,
   handleExecuteBasket,
 } from './tools/executeBasket.js';
+import {
+  handleQuoteTransfer, handleCommitTransfer, handleTransferStatus, handleReportStep, handleSubmitOrder,
+  handleAttachReference, handleCapabilities,
+} from './tools/v2Transfer.js';
 import { handleErc7683Resolve, handleErc7683Open } from './tools/erc7683.js';
 import { handleCreateBurnerWallet } from './tools/createBurnerWallet.js';
 import { handleGetPositions } from './tools/getPositions.js';
@@ -82,7 +86,7 @@ export function createEmpxMcpServer(config: EmpxMcpConfig): Server {
     if (TOOL_SCHEMAS[name] && !enabled.has(name)) {
       throw new EmpxToolError(
         'TOOL_DISABLED',
-        `Tool ${name} is disabled on this server (EMPX_TOOLSETS / EMPX_READ_ONLY / EMPX_ENABLE_BURNER_WALLET / EMPX_EXECUTION_MODE).`,
+        `Tool ${name} is disabled on this server (EMPX_TOOLSETS / EMPX_READ_ONLY / EMPX_ENABLE_BURNER_WALLET / EMPX_EXECUTION_MODE / EMPX_API_MODE).`,
       );
     }
     const sink: LogSink = (level, data) => {
@@ -226,6 +230,15 @@ export const HANDLERS: Record<string, ToolHandler> = {
   estimateAffiliateEarning: handleEstimateAffiliateEarning,
   getTokenDecimals: handleGetTokenDecimals,
   getTokenSymbol: handleGetTokenSymbol,
+
+  // v2 mode only (toolsets.ts hides them otherwise)
+  quoteTransfer: handleQuoteTransfer,
+  commitTransfer: handleCommitTransfer,
+  transferStatus: handleTransferStatus,
+  reportStep: handleReportStep,
+  submitOrder: handleSubmitOrder,
+  attachReference: handleAttachReference,
+  capabilities: handleCapabilities,
 };
 
 /** Tools whose handlers are PURELY READ-ONLY and therefore safe to retry on a
@@ -250,6 +263,8 @@ export const HTTP_BACKED_TOOLS = new Set([
   'execute', 'quote', 'simulate', 'status', 'basket', 'multiswap', 'executeBasket',
   'basketCapabilities', 'basketStatus', 'basketLegSubmitted', 'basketLegRetry',
   'erc7683Resolve', 'erc7683Open', 'scanWallet', 'submitIntentAction', 'confirmSubmitted',
+  'quoteTransfer', 'commitTransfer', 'transferStatus', 'reportStep', 'submitOrder', 'attachReference',
+  'capabilities',
 ]);
 
 /** Tools that broadcast and then wait for receipts. An outer deadline would

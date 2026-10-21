@@ -16,6 +16,8 @@
 import { HttpApiError, RequestCancelledError, RequestTimeoutError } from './partnerApiClient.js';
 import { explainRpcError, isTransientRpcError } from './rpcRetry.js';
 import { TOOL_ANNOTATIONS } from './toolAnnotations.js';
+import { V2ApiError } from './v2/apiError.js';
+import { classifyV2 } from './v2/errorMap.js';
 
 export interface ToolError {
   code: string;
@@ -24,6 +26,10 @@ export interface ToolError {
   httpStatus?: number;
   retryAfterMs?: number;
   hint?: string;
+  /** V2 only: the API's `error.details`, kept whole (POLICY_DENIED carries `details.code`). */
+  details?: Record<string, unknown>;
+  /** V2 only: x-request-id of the failed call. Quote it to support. */
+  requestId?: string;
 }
 
 /** Thrown by this server's own checks when the code and retryability are
@@ -64,6 +70,7 @@ function classify(err: unknown): ToolError {
   if (err instanceof RequestCancelledError) {
     return { code: 'CANCELLED', message: err.message, retryable: false };
   }
+  if (err instanceof V2ApiError) return classifyV2(err);
   if (err instanceof HttpApiError) return classifyHttp(err);
 
   const message = explainRpcError(err);

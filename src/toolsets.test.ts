@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { TOOLSETS, parseToolsets, enabledToolNames } from './toolsets.js';
+import { TOOLSETS, parseToolsets, enabledToolNames, V2_ONLY_TOOLS } from './toolsets.js';
 import { TOOL_SCHEMAS } from './toolSchemas.js';
 import { loadConfig } from './config.js';
 import { testConfig } from './testUtils.js';
@@ -22,7 +22,7 @@ test('every tool belongs to exactly one toolset', () => {
 
 test('no toolsets and not read-only enables everything except opt-in tools', () => {
   const enabled = enabledToolNames(testConfig(), ALL);
-  assert.equal(enabled.size, ALL.length - 1 - TOOLSETS.agent.length);
+  assert.equal(enabled.size, ALL.length - 1 - TOOLSETS.agent.length - V2_ONLY_TOOLS.length);
   assert.equal(enabled.has('createBurnerWallet'), false);
   for (const tool of TOOLSETS.agent) assert.equal(enabled.has(tool), false, `${tool} is autonomous-only`);
 });
@@ -44,7 +44,8 @@ test('createBurnerWallet needs EMPX_ENABLE_BURNER_WALLET, and read-only still hi
 
 test('toolsets restrict to their tools', () => {
   const enabled = enabledToolNames(testConfig({ toolsets: parseToolsets('discovery, pricing') }), ALL);
-  assert.deepEqual([...enabled].sort(), [...TOOLSETS.discovery, ...TOOLSETS.pricing].sort());
+  const v1Discovery = TOOLSETS.discovery.filter((t) => !V2_ONLY_TOOLS.includes(t));
+  assert.deepEqual([...enabled].sort(), [...v1Discovery, ...TOOLSETS.pricing].sort());
 });
 
 test('read-only drops every tool with side effects', () => {
