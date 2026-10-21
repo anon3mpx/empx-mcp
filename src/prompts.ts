@@ -14,6 +14,7 @@
 // only). The wallet-mode prompts tell the model it never signs, which is false
 // in autonomous mode, so they are hidden there.
 import type { ExecutionMode } from './config.js';
+import { V2_PROMPTS } from './v2/prompts.js';
 
 export interface PromptArgument {
   name: string;
@@ -141,6 +142,8 @@ PROMPTS.autonomous_swap = {
 5. Read the result status. completed: report the output. settling: poll status with intentId until settled or failed. funded-unacknowledged: call confirmSubmitted with intentId and the fund transaction hash, then poll status. pending, failed or unknown: report the transaction hashes and nextStep, and do not start a new trade for this request.
 6. Finish with the transaction hashes and the final state.`,
 };
+
+Object.assign(PROMPTS, V2_PROMPTS);
 
 export function renderPrompt(prompt: EmpxPrompt, args: Record<string, string> | undefined): string {
   const given = args ?? {};

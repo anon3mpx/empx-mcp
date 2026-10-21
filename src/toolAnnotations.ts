@@ -62,6 +62,26 @@ export const TOOL_ANNOTATIONS: Record<string, ToolAnnotations> = {
   quoteTransfer: read('Quote V2 transfer'),
   transferStatus: read('V2 transfer status'),
   capabilities: read('V2 capabilities'),
+  meshCoverage: read('Route mesh coverage'),
+
+  // Two-order journeys. journeyCommit is keyed (replays); advance only moves the server's own state machine;
+  // restart/accept-new-terms act on terms the user must have seen, so neither is read-only.
+  journeyPlan: read('Plan two-order journey'),
+  journeyStatus: read('Two-order journey status'),
+  journeyCommit: write('Commit hop 1 of a journey', { destructiveHint: false, idempotentHint: true }),
+  journeyAdvance: write('Advance a journey', { destructiveHint: false, idempotentHint: true }),
+  journeyRestartQuote: write('Re-quote hop 2 of a journey', { destructiveHint: false, idempotentHint: false }),
+  journeyAcceptNewTerms: write('Accept new hop 2 terms', { destructiveHint: false, idempotentHint: true }),
+
+  // Baskets are non-atomic: every leg is its own intent. planBasket / beginBasket take a required Idempotency-Key.
+  planBasket: write('Plan a V2 basket', { destructiveHint: false, idempotentHint: true }),
+  beginBasket: write('Begin a V2 basket', { destructiveHint: false, idempotentHint: true }),
+  commitBasketLeg: write('Commit a basket leg', { destructiveHint: false, idempotentHint: true }),
+  requoteBasketLeg: write('Re-quote a basket leg', { destructiveHint: false, idempotentHint: false }),
+  // cancelBasket stops legs not yet committed; legs already committed keep running.
+  cancelBasket: write('Cancel a V2 basket', { destructiveHint: true, idempotentHint: true }),
+  basketLegSteps: read('Basket leg wallet steps'),
+  basketProgress: read('V2 basket progress'),
 
   // ── Autonomous mode: the agent wallet signs and broadcasts ──────────────
   // Moves funds irreversibly. The dedupe on idempotencyKey is local (persisted

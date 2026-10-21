@@ -95,6 +95,12 @@ the `agent` toolset:
 | `confirmSubmitted` | Re-sends the `submitted` acknowledgement when `executeAndSend` returned `funded-unacknowledged`. |
 | `agentWalletStatus` | Address, pause state, 24h spend, remaining budget, guardrails, and the native balance if you pass a chain. |
 
+The guardrails (USD caps, allowlists, max slippage, pause file) are
+operator-local limits on this process; not enforced by EMPX; a stolen agent
+key can spend regardless. On the V2 API (`EMPX_API_MODE=v2`) autonomous mode is swap-only:
+cross-chain sends and two-order journeys are refused, and `slippageBps` must
+be passed explicitly.
+
 Output always goes to the agent wallet. Refund addresses, custom recipients
 and BTC/SOL/DOGE destinations are refused, so a prompt-injected agent cannot
 send funds elsewhere. Routes that need non-EVM funding or multi-step signing

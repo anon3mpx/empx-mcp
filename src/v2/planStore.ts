@@ -8,16 +8,22 @@
 import type { WirePlan } from './plan.js';
 import type { WireJourneyQuote } from './journeyQuote.js';
 
-export interface StoredPlan { plan: WirePlan; journey: WireJourneyQuote; sender: string }
+export interface StoredPlan {
+  plan: WirePlan;
+  journey: WireJourneyQuote;
+  sender: string;
+  /** Set when the plan is an offer from a journey restart-quote: it may only be accepted for that journey. */
+  journeyId?: string;
+}
 
 export class PlanStore {
   private readonly m = new Map<string, StoredPlan>();
   constructor(private readonly now: () => number = () => Math.floor(Date.now() / 1000), private readonly max = 64) {}
 
-  put(plan: WirePlan, journey: WireJourneyQuote, sender: string): string {
+  put(plan: WirePlan, journey: WireJourneyQuote, sender: string, journeyId?: string): string {
     const id = `pl_${plan.hash.slice(0, 24)}`;
     this.m.delete(id);
-    this.m.set(id, { plan, journey, sender });
+    this.m.set(id, { plan, journey, sender, ...(journeyId ? { journeyId } : {}) });
     while (this.m.size > this.max) this.m.delete(this.m.keys().next().value as string);
     return id;
   }
@@ -37,3 +43,33 @@ export class PlanStore {
 }
 
 export const planStore = new PlanStore();
+
+export interface StoredTwoHop { hop1: WirePlan; hop2Preview: WirePlan; journey: WireJourneyQuote; sender: string }
+
+/** Two-order journeys between journeyPlan and journeyCommit, held the same way: the agent holds only an id. */
+export class TwoHopStore {
+  private readonly m = new Map<string, StoredTwoHop>();
+  constructor(private readonly now: () => number = () => Math.floor(Date.now() / 1000), private readonly max = 16) {}
+
+  put(e: StoredTwoHop): string {
+    const id = `jp_${e.hop1.hash.slice(0, 12)}${e.hop2Preview.hash.slice(0, 12)}`;
+    this.m.delete(id);
+    this.m.set(id, e);
+    while (this.m.size > this.max) this.m.delete(this.m.keys().next().value as string);
+    return id;
+  }
+
+  get(id: string): StoredTwoHop | undefined {
+    const e = this.m.get(id);
+    if (!e) return undefined;
+    if (e.hop1.expiresAt <= this.now()) {
+      this.m.delete(id);
+      return undefined;
+    }
+    return e;
+  }
+
+  clear(): void { this.m.clear(); }
+}
+
+export const twoHopStore = new TwoHopStore();

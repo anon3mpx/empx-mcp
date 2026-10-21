@@ -84,6 +84,16 @@ async function executeOnce(config: EmpxMcpConfig, args: Record<string, unknown>)
 }
 
 async function callPartnerApi(config: EmpxMcpConfig, a: ExecuteArgs): Promise<unknown> {
+  // v2 mode: cross-chain moves through the V2 API (quoteTransfer / commitTransfer). The V1 cross-chain
+  // path stays untouched for v1 mode, where apiMode is undefined.
+  if (config.apiMode === 'v2' && a.from.chainId !== a.to.chainId) {
+    throw new EmpxToolError(
+      'V1_CROSS_CHAIN_UNAVAILABLE',
+      'execute is same-chain only in v2 mode: cross-chain goes through the V2 API.',
+      false,
+      'Use quoteTransfer, then commitTransfer.',
+    );
+  }
 
   if (a.from.chainId === a.to.chainId) {
     return partnerApiPost(config, '/swap-single-chain', withAgentId({

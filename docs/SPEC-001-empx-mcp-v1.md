@@ -214,15 +214,18 @@ than silently falling back.
 |---|---|---|
 | `public` (default if unset) | Uses `empx-swap-sdk`'s built-in public RPC per chain. | Quick local testing only. **Public RPCs are rate-limited and not reliable for automation or live trading** — this is a real warning, not boilerplate: a burst of agent calls can get throttled or silently dropped mid-flow. |
 | `private` | Requires `EMPX_RPC_URL` — the caller's own RPC endpoint (Alchemy, Infura, QuickNode, a self-hosted node, etc.). | The recommended default for anything beyond casual testing. Reliability and cost are entirely the caller's own account, same as any other RPC consumer. |
-| `x402` | Requires `EMPX_X402_ENDPOINT` (one of `empx-swap-sdk`'s `PRESET_X402_ENDPOINTS.QUICKNODE`/`THIRDWEB`, or a custom URL) and `EMPX_X402_PAYMENT_KEY` (a private key for a wallet holding USDC on the payment chain, default Base) — wraps `empx-swap-sdk`'s real `createX402Provider()` (`empx-swap-sdk/src/wallet/x402Provider.ts:143`). Pay-per-call metered RPC, no separate account/subscription needed. `EMPX_X402_MAX_PAYMENT_PER_CALL_RAW` sets the hard per-call cap (defaults to the SDK's own 1 USDC ceiling) — this is enforced by the provider itself, not just documented. | Metered, reliable RPC without managing a third-party RPC account directly — the natural fit for an agent that's already paying-per-action. |
+| `x402` | Requires `EMPX_X402_ENDPOINT` (one of `empx-swap-sdk`'s `PRESET_X402_ENDPOINTS` — `QUICKNODE`, `THIRDWEB` or `EMPX_MANAGED` — or a custom URL) and `EMPX_X402_PAYMENT_KEY` (a private key for a wallet holding USDC on the payment chain, default Base) — wraps `empx-swap-sdk`'s real `createX402Provider()` (`empx-swap-sdk/src/wallet/x402Provider.ts:143`). Pay-per-call metered RPC, no separate account/subscription needed. `EMPX_X402_MAX_PAYMENT_PER_CALL_RAW` sets the hard per-call cap (defaults to the SDK's own 1 USDC ceiling) — this is enforced by the provider itself, not just documented. | Metered, reliable RPC without managing a third-party RPC account directly — the natural fit for an agent that's already paying-per-action. |
 
-**Honest caveat, found while designing this, not glossed over**: of the two real preset x402
-endpoints, only `QUICKNODE` and `THIRDWEB` are genuinely live third-party services.
-`PRESET_X402_ENDPOINTS.EMPX_MANAGED` exists in the SDK's source but is explicitly commented
-`"TBD; placeholder until ops locks production URL"` (`x402Provider.ts:118-119`) — **EmpX's own
-managed x402 RPC endpoint is not live yet.** `empx-mcp` v1 supports `x402` mode against the two
-real third-party presets or any custom endpoint; it does not imply EmpX's own metered RPC is
-available today just because the option exists in the config surface.
+**Presets (checked against the installed `empx-swap-sdk` 2.6.0, `dist/esm/wallet/x402Provider.js`)**:
+`PRESET_X402_ENDPOINTS` has three entries: `QUICKNODE` and `THIRDWEB` (third-party services) and
+`EMPX_MANAGED`, a concrete URL (`https://rpc.empx.network/x402`) whose source comment still calls
+it a placeholder until ops locks the production URL. An earlier version of this section said the
+managed endpoint was absent from the SDK; it is present, so the claim "not live" is not something
+this package can establish from the SDK alone. Whether EmpX's own metered RPC is serving traffic is
+an operations fact: confirm it with EmpX before relying on `EMPX_MANAGED`, or use `QUICKNODE`,
+`THIRDWEB` or a custom endpoint. `empx-mcp` accepts any of them as `EMPX_X402_ENDPOINT`; it does not
+pick one for you. `empx-swap-sdk` 2.7.0 was not inspected from this checkout (only 2.6.0 is installed),
+so re-check this paragraph against it when the dependency is raised.
 
 ---
 

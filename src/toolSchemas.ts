@@ -906,6 +906,7 @@ const LOCAL_TOOLS: Record<string, EmpxToolSchema> = {
       'amount, only if needed, reset to 0 first when a partial allowance is left over), an eth_call simulation, the swap or funding transaction, and for cross-chain the ' +
       "signed 'submitted' acknowledgement. Output always goes to the agent wallet. Refused before sending if " +
       'the operator guardrails fail (per-trade and 24h USD caps, chain/token allowlists, max slippage, pause file). ' +
+      'Those are operator-local limits on this process; not enforced by EMPX; a stolen agent key can spend regardless. ' +
       "Result status: 'completed' (same-chain confirmed), 'settling' (cross-chain funded and acknowledged, poll " +
       "status), 'funded-unacknowledged' (call confirmSubmitted), 'pending' (broadcast, not yet confirmed), " +
       "'failed', or 'unknown'. Never retry a trade that returned a result with a new key before checking its " +
@@ -984,7 +985,8 @@ const LOCAL_TOOLS: Record<string, EmpxToolSchema> = {
     name: 'agentWalletStatus',
     description:
       'AUTONOMOUS MODE ONLY. The agent wallet address, whether trading is paused, USD spent in the last 24h, ' +
-      'what remains under the daily cap, and the guardrails in force. Pass chainId to include the native balance.',
+      'what remains under the daily cap, and the guardrails in force. These are operator-local limits on this process; ' +
+      'not enforced by EMPX; a stolen agent key can spend regardless. Pass chainId to include the native balance.',
     inputSchema: {
       type: 'object',
       properties: { chainId: chainIdSchema },

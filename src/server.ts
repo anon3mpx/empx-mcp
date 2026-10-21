@@ -21,10 +21,10 @@ import { withDeadline } from './deadline.js';
 import { DEFAULT_TOOL_TIMEOUT_MS } from './config.js';
 import { createArgsValidator, type ArgsValidator } from './validateArgs.js';
 import { serverInstructions } from './instructions.js';
-import { enabledToolNames } from './toolsets.js';
+import { enabledToolNames, isV2Mode, V1_ONLY_TOOLS, V1_REPLACEMENTS } from './toolsets.js';
 import { runWithLogSink, type LogSink } from './requestLog.js';
 import { PROMPTS, renderPrompt, type EmpxPrompt } from './prompts.js';
-import { STATIC_RESOURCES, RESOURCE_TEMPLATES, resolveResource } from './resources.js';
+import { resourcesFor, resolveResource } from './resources.js';
 import { handleQuote, handleSimulate, handleStatus, handleBasket, handleScanWallet } from './tools/simpleTools.js';
 import { handleExecute } from './tools/execute.js';
 import { handleExecuteAndSend, handleConfirmSubmitted, handleAgentWalletStatus } from './tools/executeAndSend.js';
@@ -40,6 +40,14 @@ import {
   handleQuoteTransfer, handleCommitTransfer, handleTransferStatus, handleReportStep, handleSubmitOrder,
   handleAttachReference, handleCapabilities,
 } from './tools/v2Transfer.js';
+import {
+  handleJourneyPlan, handleJourneyCommit, handleJourneyStatus, handleJourneyAdvance,
+  handleJourneyRestartQuote, handleJourneyAcceptNewTerms, handleMeshCoverage,
+} from './tools/v2Journey.js';
+import {
+  handlePlanBasket, handleBeginBasket, handleCommitBasketLeg, handleBasketLegSteps,
+  handleRequoteBasketLeg, handleCancelBasket, handleBasketProgress,
+} from './tools/v2Basket.js';
 import { handleErc7683Resolve, handleErc7683Open } from './tools/erc7683.js';
 import { handleCreateBurnerWallet } from './tools/createBurnerWallet.js';
 import { handleGetPositions } from './tools/getPositions.js';
@@ -83,6 +91,14 @@ export function createEmpxMcpServer(config: EmpxMcpConfig): Server {
    *  tools/call and resources/read so both get identical validation, gating,
    *  retry and cancellation behaviour. */
   const run = (name: string, args: Record<string, unknown>, signal: AbortSignal) => {
+    if (isV2Mode(config) && V1_ONLY_TOOLS.includes(name)) {
+      throw new EmpxToolError(
+        'V1_ONLY_TOOL',
+        `Tool ${name} belongs to the V1 API and is not available with EMPX_API_MODE=v2.`,
+        false,
+        `Use ${V1_REPLACEMENTS[name] ?? 'the V2 tools'} instead.`,
+      );
+    }
     if (TOOL_SCHEMAS[name] && !enabled.has(name)) {
       throw new EmpxToolError(
         'TOOL_DISABLED',
@@ -150,13 +166,13 @@ export function createEmpxMcpServer(config: EmpxMcpConfig): Server {
   });
 
   server.setRequestHandler(ListResourcesRequestSchema, async () => ({
-    resources: STATIC_RESOURCES.filter((r) => enabled.has(r.tool)).map((r) => ({
+    resources: resourcesFor(isV2Mode(config)).statics.filter((r) => enabled.has(r.tool)).map((r) => ({
       uri: r.uri, name: r.name, title: r.title, description: r.description, mimeType: 'application/json',
     })),
   }));
 
   server.setRequestHandler(ListResourceTemplatesRequestSchema, async () => ({
-    resourceTemplates: RESOURCE_TEMPLATES.filter((t) => enabled.has(t.tool)).map((t) => ({
+    resourceTemplates: resourcesFor(isV2Mode(config)).templates.filter((t) => enabled.has(t.tool)).map((t) => ({
       uriTemplate: t.uriTemplate, name: t.name, title: t.title, description: t.description,
       mimeType: 'application/json',
     })),
@@ -164,7 +180,7 @@ export function createEmpxMcpServer(config: EmpxMcpConfig): Server {
 
   server.setRequestHandler(ReadResourceRequestSchema, async (request, extra) => {
     const { uri } = request.params;
-    const target = resolveResource(uri);
+    const target = resolveResource(uri, isV2Mode(config));
     // -32002 is the spec's "resource not found" code.
     if (!target || !enabled.has(target.tool)) {
       throw new McpError(-32002, `Resource not found: ${uri}`);
@@ -239,6 +255,20 @@ export const HANDLERS: Record<string, ToolHandler> = {
   submitOrder: handleSubmitOrder,
   attachReference: handleAttachReference,
   capabilities: handleCapabilities,
+  meshCoverage: handleMeshCoverage,
+  journeyPlan: handleJourneyPlan,
+  journeyCommit: handleJourneyCommit,
+  journeyStatus: handleJourneyStatus,
+  journeyAdvance: handleJourneyAdvance,
+  journeyRestartQuote: handleJourneyRestartQuote,
+  journeyAcceptNewTerms: handleJourneyAcceptNewTerms,
+  planBasket: handlePlanBasket,
+  beginBasket: handleBeginBasket,
+  commitBasketLeg: handleCommitBasketLeg,
+  basketLegSteps: handleBasketLegSteps,
+  requoteBasketLeg: handleRequoteBasketLeg,
+  cancelBasket: handleCancelBasket,
+  basketProgress: handleBasketProgress,
 };
 
 /** Tools whose handlers are PURELY READ-ONLY and therefore safe to retry on a
@@ -264,7 +294,9 @@ export const HTTP_BACKED_TOOLS = new Set([
   'basketCapabilities', 'basketStatus', 'basketLegSubmitted', 'basketLegRetry',
   'erc7683Resolve', 'erc7683Open', 'scanWallet', 'submitIntentAction', 'confirmSubmitted',
   'quoteTransfer', 'commitTransfer', 'transferStatus', 'reportStep', 'submitOrder', 'attachReference',
-  'capabilities',
+  'capabilities', 'meshCoverage',
+  'journeyPlan', 'journeyCommit', 'journeyStatus', 'journeyAdvance', 'journeyRestartQuote', 'journeyAcceptNewTerms',
+  'planBasket', 'beginBasket', 'commitBasketLeg', 'basketLegSteps', 'requoteBasketLeg', 'cancelBasket', 'basketProgress',
 ]);
 
 /** Tools that broadcast and then wait for receipts. An outer deadline would

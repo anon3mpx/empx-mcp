@@ -6,6 +6,7 @@
 // short -- some hosts truncate long instructions -- and keep tool names in
 // sync with TOOL_SCHEMAS (server.test.ts checks every name mentioned exists).
 import type { EmpxMcpConfig } from './config.js';
+import { V2_SERVER_INSTRUCTIONS, V2_AUTONOMOUS_INSTRUCTIONS } from './v2/instructions.js';
 
 export const SERVER_INSTRUCTIONS = `EmpX: same-chain and cross-chain swaps across EVM chains, plus BTC/SOL/DOGE destinations.
 
@@ -32,7 +33,7 @@ Errors that name a field are argument errors: fix the argument and retry. ENDPOI
 
 /** Autonomous mode replaces the wallet-mode rules above: the server holds an
  *  agent wallet and signs itself. */
-export const AUTONOMOUS_INSTRUCTIONS = `EmpX in AUTONOMOUS mode: this server signs and broadcasts from its own agent wallet. No human approves each trade; operator guardrails (USD caps, allowlists, max slippage, a pause file) are enforced on every send.
+export const AUTONOMOUS_INSTRUCTIONS = `EmpX in AUTONOMOUS mode: this server signs and broadcasts from its own agent wallet. No human approves each trade; operator guardrails (USD caps, allowlists, max slippage, a pause file) are enforced by this server on every send. They are operator-local limits on this process; not enforced by EMPX; a stolen agent key can spend regardless.
 
 Trade with executeAndSend. It quotes through the Partner API (partner quota and the agent spend policy apply), approves, simulates, sends, and for cross-chain acknowledges the funding. Output always goes to the agent wallet. Give every trade a new idempotencyKey; reuse it only to retry that same trade.
 
@@ -47,5 +48,7 @@ Errors thrown by executeAndSend mean nothing was sent. GUARDRAIL_VIOLATION and S
 For prices and routes use quote, simulate, getPriceImpact and findTokens as usual. execute and the other calldata tools still work, but their transactions are not sent unless you use executeAndSend.`;
 
 export function serverInstructions(config: EmpxMcpConfig): string {
-  return config.executionMode === 'autonomous' ? AUTONOMOUS_INSTRUCTIONS : SERVER_INSTRUCTIONS;
+  const autonomous = config.executionMode === 'autonomous';
+  if (config.apiMode === 'v2') return autonomous ? V2_AUTONOMOUS_INSTRUCTIONS : V2_SERVER_INSTRUCTIONS;
+  return autonomous ? AUTONOMOUS_INSTRUCTIONS : SERVER_INSTRUCTIONS;
 }

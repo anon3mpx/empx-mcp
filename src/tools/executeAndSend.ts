@@ -33,6 +33,7 @@ import { handleGetQuoteUSD } from './swapTools.js';
 import { buildIntentActionMessage, handleSubmitIntentAction } from './intentActions.js';
 import { withDeadline } from '../deadline.js';
 import { DEFAULT_TOOL_TIMEOUT_MS } from '../config.js';
+import { refuseAutonomousCrossChain, requireExplicitSlippage } from '../v2/autonomous.js';
 
 interface SendArgs {
   from: { chainId: number; token: string; amount: string };
@@ -146,6 +147,12 @@ async function sendOnce(
 ) {
   const g = config.autonomous!.guardrails;
   const crossChain = a.from.chainId !== a.to.chainId;
+
+  // v2 mode only (apiMode is undefined in v1, so this is a no-op there).
+  if (config.apiMode === 'v2') {
+    if (crossChain) refuseAutonomousCrossChain(config, 'executeAndSend');
+    requireExplicitSlippage(config, a.slippageBps, 'executeAndSend');
+  }
 
   // ── Guardrails that need no network ──────────────────────────────────────
   if (existsSync(g.pauseFile)) {

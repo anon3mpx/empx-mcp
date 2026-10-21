@@ -296,3 +296,29 @@ test('a leftover partial allowance is reset to zero before approving (USDT-style
   assert.equal(approve.decodeFunctionData('approve', wallet.sent[0].call.data)[1], 0n);
   assert.equal(approve.decodeFunctionData('approve', wallet.sent[1].call.data)[1], 5000n);
 });
+
+// ── V2 mode: autonomous stays swap-only with an explicit slippage ───────────
+test('v2: cross-chain executeAndSend is refused with the typed code, before any network call', async () => {
+  const { config, requests } = setup();
+  const v2 = { ...config, apiMode: 'v2' as const, v2BaseUrl: 'https://v2.example', maxTier: 2 as const };
+  await assert.rejects(
+    handleExecuteAndSend(v2, {
+      from: { chainId: 8453, token: TOKEN, amount: '1000' }, to: { chainId: 1, token: OUT },
+      idempotencyKey: 'v2-cross-1', slippageBps: 50,
+    }),
+    (e) => e instanceof EmpxToolError && e.code === 'AUTONOMOUS_CROSS_CHAIN_PENDING_D11',
+  );
+  assert.equal(requests.length, 0);
+});
+
+test('v2: a same-chain executeAndSend without slippageBps is refused, not defaulted', async () => {
+  const { config, requests } = setup();
+  const v2 = { ...config, apiMode: 'v2' as const, v2BaseUrl: 'https://v2.example', maxTier: 2 as const };
+  await assert.rejects(
+    handleExecuteAndSend(v2, {
+      from: { chainId: 8453, token: TOKEN, amount: '1000' }, to: { chainId: 8453, token: OUT }, idempotencyKey: 'v2-same-1',
+    }),
+    (e) => e instanceof EmpxToolError && e.code === 'SLIPPAGE_REQUIRED',
+  );
+  assert.equal(requests.length, 0);
+});

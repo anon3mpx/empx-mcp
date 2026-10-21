@@ -194,7 +194,9 @@ test('prompts list, render, and reject missing arguments', async () => {
   const { prompts } = await client.listPrompts();
   assert.deepEqual(
     prompts.map((p) => p.name).sort(),
-    Object.values(PROMPTS).filter((p) => (p.modes ?? ['wallet']).includes('wallet')).map((p) => p.name).sort(),
+    Object.values(PROMPTS)
+      .filter((p) => (p.modes ?? ['wallet']).includes('wallet') && !p.name.startsWith('v2_'))
+      .map((p) => p.name).sort(),
   );
   assert.equal(prompts.some((p) => p.name === 'autonomous_swap'), false);
 
@@ -308,4 +310,11 @@ test('autonomous mode advertises the agent toolset and its own instructions', as
   const status = await client.callTool({ name: 'agentWalletStatus', arguments: {} });
   assert.notEqual(status.isError, true, JSON.stringify(status.content));
   assert.equal((status.structuredContent as { address: string }).address, WALLET);
+});
+
+test('the stolen-key clause appears wherever the operator-local caps are described', () => {
+  const clause = /not enforced by EMPX; a stolen agent key can spend regardless/;
+  assert.match(AUTONOMOUS_INSTRUCTIONS, clause);
+  assert.match(TOOL_SCHEMAS.executeAndSend!.description, clause);
+  assert.match(TOOL_SCHEMAS.agentWalletStatus!.description, clause);
 });

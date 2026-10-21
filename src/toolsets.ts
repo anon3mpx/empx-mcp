@@ -18,11 +18,17 @@ export const TOOLSETS = {
   basket: [
     'basket', 'multiswap', 'executeBasket', 'basketCapabilities', 'basketStatus',
     'basketLegSubmitted', 'basketLegRetry',
+    // v2 mode only
+    'planBasket', 'beginBasket', 'commitBasketLeg', 'basketLegSteps', 'requoteBasketLeg', 'cancelBasket', 'basketProgress',
+  ],
+  // v2 mode only: two-order journeys (D04).
+  journey: [
+    'journeyPlan', 'journeyCommit', 'journeyStatus', 'journeyAdvance', 'journeyRestartQuote', 'journeyAcceptNewTerms',
   ],
   discovery: [
     'findTokens', 'listChains', 'getSupportedChains', 'getTokenDecimals', 'getTokenSymbol',
     // v2 mode only
-    'capabilities',
+    'capabilities', 'meshCoverage',
   ],
   pricing: [
     'getPriceImpact', 'getTokenPriceUSD', 'getQuoteUSD', 'getMultipleTokenPricesUSD', 'getTradeInfo',
@@ -60,8 +66,29 @@ export function parseToolsets(raw: string | undefined): ReadonlySet<Toolset> | u
 /** Tools that exist only against the V2 API (EMPX_API_MODE=v2). */
 export const V2_ONLY_TOOLS: readonly string[] = [
   'quoteTransfer', 'commitTransfer', 'transferStatus', 'reportStep', 'submitOrder', 'attachReference',
-  'capabilities',
+  'capabilities', 'meshCoverage',
+  ...TOOLSETS.journey,
+  'planBasket', 'beginBasket', 'commitBasketLeg', 'basketLegSteps', 'requoteBasketLeg', 'cancelBasket', 'basketProgress',
 ];
+
+/** Tools that talk to the V1 cross-chain API (intent ids, /quote, /basket, intent actions). In v2 mode they are
+ *  hidden and refused: the V2 tools above replace them. Same-chain tools (execute, the swap SDK tools) are not
+ *  listed; they stay on the V1 / swap-SDK path in both modes. */
+export const V1_ONLY_TOOLS: readonly string[] = [
+  'quote', 'simulate', 'status', 'buildIntentActionMessage', 'submitIntentAction', 'confirmSubmitted',
+  'basket', 'multiswap', 'executeBasket', 'basketCapabilities', 'basketStatus', 'basketLegSubmitted', 'basketLegRetry',
+  'erc7683Resolve', 'erc7683Open',
+];
+
+/** What replaces each V1-only tool in v2 mode, for the refusal hint. */
+export const V1_REPLACEMENTS: Readonly<Record<string, string>> = {
+  quote: 'quoteTransfer', simulate: 'quoteTransfer', status: 'transferStatus',
+  buildIntentActionMessage: 'reportStep / submitOrder', submitIntentAction: 'reportStep / submitOrder',
+  confirmSubmitted: 'reportStep',
+  basket: 'planBasket', multiswap: 'planBasket', executeBasket: 'beginBasket', basketCapabilities: 'capabilities',
+  basketStatus: 'basketProgress', basketLegSubmitted: 'reportStep', basketLegRetry: 'requoteBasketLeg',
+  erc7683Resolve: 'quoteTransfer', erc7683Open: 'commitTransfer',
+};
 
 export function isV2Mode(config: EmpxMcpConfig): boolean {
   return config.apiMode === 'v2';
@@ -69,9 +96,11 @@ export function isV2Mode(config: EmpxMcpConfig): boolean {
 
 const OPT_IN_TOOLS: Record<string, (config: EmpxMcpConfig) => boolean> = {
   ...Object.fromEntries(V2_ONLY_TOOLS.map((t) => [t, isV2Mode])),
+  ...Object.fromEntries(V1_ONLY_TOOLS.map((t) => [t, (c: EmpxMcpConfig) => !isV2Mode(c)])),
   createBurnerWallet: (config) => config.burnerWalletEnabled === true,
   executeAndSend: isAutonomous,
-  confirmSubmitted: isAutonomous,
+  // V1-only AND autonomous-only
+  confirmSubmitted: (config) => isAutonomous(config) && !isV2Mode(config),
   agentWalletStatus: isAutonomous,
 };
 

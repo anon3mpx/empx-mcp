@@ -3,7 +3,7 @@
 // the code under test, tamper tests are meaningful but they do not prove the port
 // matches the server; the contract tests pin that separately.
 import { planHash, type WirePlan } from './plan.js';
-import { deriveJourneyTerms, journeyTermsHash, type WireJourneyQuote } from './journeyQuote.js';
+import { deriveJourneyTerms, deriveTwoHopTerms, journeyTermsHash, type WireJourneyQuote } from './journeyQuote.js';
 
 export const USDC_BASE = 'eip155:8453/erc20:0x833589fcd6edb6e08f4c7c32d4f71b54bda02913';
 export const USDC_OP = 'eip155:10/erc20:0x0b2c639c533813f4aa9d7837caf62653d097ff85';
@@ -72,4 +72,28 @@ export function sampleJourney(plan: WirePlan): WireJourneyQuote {
 /** One offer as the API sends it: { rank, journey, execution: { plan } }. */
 export function wireOffer(plan: WirePlan, rank = 1) {
   return { rank, journey: sampleJourney(plan), execution: { plan } };
+}
+
+export const USDC_ARB = 'eip155:42161/erc20:0xaf88d065e77c8cc2239327c5edb3a432268e5831';
+
+/** A two-order journey: Base USDC -> Optimism USDC (hop 1), then Optimism USDC -> Arbitrum USDC (hop 2). */
+export function sampleTwoHop() {
+  const hop1 = samplePlan({ id: 'hop1' });
+  const hop2 = samplePlan({
+    id: 'hop2',
+    journey: { from: amt(USDC_OP, '99000000'), toAsset: USDC_ARB, recipient: SENDER },
+    amounts: { quoted: amt(USDC_ARB, '98500000'), minimum: amt(USDC_ARB, '98000000') },
+    delivers: { asset: USDC_ARB, minAmount: '98000000', isRequested: true },
+    fees: { maxTotalBps: 150, breakdown: [{ kind: 'protocol', amount: amt(USDC_OP, '300000') }] },
+  });
+  const terms = deriveTwoHopTerms(hop1, hop2);
+  const journey: WireJourneyQuote = {
+    ...terms,
+    hash: journeyTermsHash(terms),
+    assessment: null,
+    etaSec: 600,
+    choice: { selected: 'two_hop', reason: 'no direct route', directAvailable: false },
+    ranking: { rank: 1, basis: 'enforced-minimum', reasons: [] },
+  };
+  return { hop1, hop2, journey };
 }

@@ -14,6 +14,9 @@ import {
 } from './quoteWire.js';
 import type { WirePlan } from './plan.js';
 import type { WireJourneyQuote } from './journeyQuote.js';
+import { createJourneyApi, meshOf, type V2JourneyApi } from './journeyClient.js';
+import { createBasketApi, type V2BasketApi } from './basketClient.js';
+import type { MeshView } from './meshView.js';
 
 export interface V2CommitResult { intentId: string; kind: 'contract' | 'provider-direct'; replayed: boolean }
 export interface V2IntentStatus {
@@ -34,12 +37,21 @@ export interface V2Client {
   reportStep(intentId: string, stepId: string, txHash: string): Promise<{ accepted: boolean; reason?: string; remaining: string[] }>;
   attachReference(intentId: string, reference: string): Promise<{ attached: boolean }>;
   status(intentId: string): Promise<V2IntentStatus>;
+  /** Directed mesh coverage, parsed strictly: a claim its pairs do not support throws. */
+  mesh(): Promise<MeshView>;
+  /** Two-order journeys (D04). */
+  readonly journeys: V2JourneyApi;
+  /** Baskets of independent orders. */
+  readonly baskets: V2BasketApi;
 }
 
 const enc = encodeURIComponent;
 
 export function createV2Client(config: EmpxMcpConfig, http: V2Http = createV2Http(config)): V2Client {
   return {
+    journeys: createJourneyApi(http),
+    baskets: createBasketApi(http),
+    mesh: () => meshOf(http),
     capabilities: () => http.request('GET', '/v2/capabilities'),
     async quote(req) {
       return parseQuoteResponse(await http.request<WireQuoteResponse>('POST', '/v2/quote', { body: quoteRequestBody(req) }));
