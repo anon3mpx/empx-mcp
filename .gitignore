@@ -8,4 +8,5 @@ dist/
 # docs
 docs/*
 !docs/SPEC-001-empx-mcp-v1.md
+!docs/V2-MIGRATION.md
 .kilo/plans/

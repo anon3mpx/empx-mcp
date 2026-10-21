@@ -12,7 +12,7 @@ basket lifecycle state stay centralized in the backend.
 - Package: `empx-mcp@0.3.0` (MIT)
 - Transport: stdio
 - Runtime: Node.js 18+
-- Backend contract: cross-chain Partner API `/partner/v1`
+- Backend contract: cross-chain Partner API `/partner/v1` (default), or the EMPX V2 API `/v2` with `EMPX_API_MODE=v2` ([migration guide](docs/V2-MIGRATION.md))
 - Positions support: local `empx-swap-sdk@2.6.0` `getWalletPositionsAcrossChains` (SQD chains)
 - Basket support: MCP routes are ready, but target cross-chain environments must have the
   Partner basket endpoints enabled
@@ -51,7 +51,11 @@ Add the server to your MCP client config:
 | `EMPX_X402_PAYMENT_KEY` | When `x402` | Payment wallet private key for x402 RPC. |
 | `EMPX_X402_MAX_PAYMENT_PER_CALL_RAW` | No | Optional per-call x402 payment cap in raw units. |
 | `EMPX_HTTP_TIMEOUT_MS` | No | Deadline for Partner API and StatusAPI HTTP calls. Defaults to `30000`. MCP cancellation aborts in-flight fetches. |
-| `EMPX_TOOLSETS` | No | Comma list limiting the advertised tools: `swap`, `basket`, `discovery`, `pricing`, `wallet`, `localSwap`, `erc7683`, `agent`. Defaults to all (`agent` only in autonomous mode). Prompts and resources whose tools are disabled are hidden too. |
+| `EMPX_API_MODE` | No | `v1` (default) or `v2`. `v2` switches cross-chain, baskets and journeys to the EMPX V2 API. See [EMPX V2 API mode](#empx-v2-api-mode). |
+| `EMPX_V2_API_URL` | When `v2` | Host of the V2 API. No built-in host. |
+| `EMPX_MAX_TIER` | When `v2` | Worst trust tier you accept, `1`, `2` or `3`. No default. |
+| `EMPX_V2_EXPLICIT_RAILS` | No | Comma list of custodial or explicit-only rails you allow in `v2`. |
+| `EMPX_TOOLSETS` | No | Comma list limiting the advertised tools: `swap`, `basket`, `journey` (v2 only), `discovery`, `pricing`, `wallet`, `localSwap`, `erc7683`, `agent`. Defaults to all (`agent` only in autonomous mode). Prompts and resources whose tools are disabled are hidden too. |
 | `EMPX_TOOL_TIMEOUT_MS` | No | Deadline for local SDK tools, whose RPC calls `EMPX_HTTP_TIMEOUT_MS` does not cover. Defaults to `45000`, under the usual 60s client timeout. |
 | `EMPX_ENABLE_BURNER_WALLET` | No | `1` enables `createBurnerWallet`. Off by default because it writes private keys to disk. |
 | `EMPX_BURNER_WALLET_DIR` | No | Where `createBurnerWallet` writes key files. Defaults to `~/.empx-mcp/wallets`. |
@@ -60,6 +64,28 @@ Add the server to your MCP client config:
 
 `EMPX_RPC_MODE` affects local SDK-backed helpers only. Transaction-bearing tools
 use cross-chain's Partner API and rely on backend RPC configuration.
+
+## EMPX V2 API mode
+
+`EMPX_API_MODE=v2` (with `EMPX_V2_API_URL` and `EMPX_MAX_TIER`) switches cross-chain transfers,
+baskets and two-order journeys to the EMPX V2 API. V1 stays the default and is unchanged. In v2 mode:
+
+- The V1-only tools (`quote`, `simulate`, `status`, the V1 basket tools, `erc7683*`, the intent-action
+  tools) are hidden and refused with `V1_ONLY_TOOL`. The V2 tools replace them: `quoteTransfer`,
+  `commitTransfer`, `transferStatus`, `reportStep`, `submitOrder`, `attachReference`, `capabilities`,
+  `meshCoverage`, the `journey*` tools and `planBasket`, `beginBasket`, `commitBasketLeg`,
+  `basketLegSteps`, `requoteBasketLeg`, `cancelBasket`, `basketProgress`.
+- Chains and assets are CAIP-2 and CAIP-19 ids. Plans are sealed by a hash and sent back unchanged.
+- `slippageBps` is sent only when you set it. Omitted, the server's default applies and the journey
+  says `slippage.origin: "default"`. Show the user `minimumOutput`, not the expected output.
+- Two-order journeys are two signatures. Baskets are **not atomic**.
+- Autonomous mode is swap-only: cross-chain and two-order journeys are refused (D11) and `slippageBps`
+  is required.
+- This server never signs on V2. **The wallet must verify each step against `verify.allowedTargets`
+  and `allowedSpenders` before signing**; the full `@empx/verify` step verifier is not ported yet.
+
+Details, the v1 to v2 tool mapping, error recovery and the name collision to fix before publishing:
+[docs/V2-MIGRATION.md](docs/V2-MIGRATION.md).
 
 ## Execution modes
 
@@ -184,13 +210,17 @@ signs, so autonomous mode offers only `track_intent` and `autonomous_swap`.
 | `autonomous_swap` | Autonomous mode only: check budget, resolve, quote, `executeAndSend`, acknowledge if needed, track. |
 | `liquidate_wallet` | `scanWallet`, then a `wallet-liquidator` basket through to per-leg acknowledgement. |
 | `rebalance_portfolio` | Value holdings with `getQuoteUSD`, then quote and execute a rebalance basket. |
+| `v2_transfer`, `v2_journey`, `v2_basket`, `v2_track` | v2 only: the V2 flows. The V1 prompts above are hidden in v2 mode. |
+| `v2_autonomous_swap` | v2 and autonomous mode only: a same-chain swap with an explicit `slippageBps`. |
 
 | Resource | Served by |
 |---|---|
 | `empx://chains` | `listChains` |
 | `empx://chains/{chainId}/tokens` | `findTokens` |
 | `empx://intents/{intentId}` | `status` |
-| `empx://baskets/{basketId}` | `basketStatus` |
+| `empx://baskets/{basketId}` | `basketStatus` (v2: `basketProgress`) |
+| `empx://mesh` | v2 only: `meshCoverage` |
+| `empx://transfers/{intentId}`, `empx://journeys/{journeyId}` | v2 only: `transferStatus`, `journeyStatus` |
 
 RPC retries are reported as `warning` log notifications (MCP `logging`
 capability).
@@ -211,7 +241,11 @@ Partner API codes such as `POLICY_VIOLATION` or `NO_ROUTE` pass through as
 `ENDPOINT_NOT_AVAILABLE`, `RPC_UNAVAILABLE`, `RPC_CALL_FAILED`,
 `TOOL_ERROR`. Autonomous mode adds `GUARDRAIL_VIOLATION`, `SIGNER_PAUSED`,
 `VALUATION_FAILED`, `UNSUPPORTED_ROUTE`, `UNSAFE_PLAN`, `SIMULATION_FAILED`,
-`INSUFFICIENT_FUNDS`, `RPC_WRONG_CHAIN` and `ACK_FAILED`. A retryable error on a call with side effects also carries a
+`INSUFFICIENT_FUNDS`, `RPC_WRONG_CHAIN` and `ACK_FAILED`. In v2 mode errors keep the V2 API's
+`code`, `retryable` and `details` (for example `QUOTE_MISMATCH`, `POLICY_DENIED`, `SCOPE_MISSING`) and add
+a recovery `hint`; this server adds `V1_ONLY_TOOL`, `SLIPPAGE_REQUIRED`, `UNKNOWN_PLAN`, `INVALID_PLAN`,
+`AUTONOMOUS_CROSS_CHAIN_PENDING_D11` and `two_hop_second_signature_pending_d11`. See
+[docs/V2-MIGRATION.md](docs/V2-MIGRATION.md#6-errors-and-recovery). A retryable error on a call with side effects also carries a
 `hint`, e.g. to retry `execute` with the same `idempotencyKey`.
 
 ## Deferred

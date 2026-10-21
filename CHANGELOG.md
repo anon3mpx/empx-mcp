@@ -1,5 +1,50 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- **EMPX V2 API mode (`EMPX_API_MODE=v2`).** A second backend alongside the Partner API. V1 is still the
+  default and is unchanged. v2 requires `EMPX_V2_API_URL` and `EMPX_MAX_TIER` (no defaults), and
+  optionally `EMPX_V2_EXPLICIT_RAILS`. See `docs/V2-MIGRATION.md`.
+- **V2 tools:** `quoteTransfer`, `commitTransfer`, `transferStatus`, `reportStep`, `submitOrder`,
+  `attachReference`, `capabilities`; `meshCoverage` and the `empx://mesh` resource; the `journey` toolset
+  (`journeyPlan`, `journeyCommit`, `journeyStatus`, `journeyAdvance`, `journeyRestartQuote`,
+  `journeyAcceptNewTerms`) for two-order journeys; and V2 baskets (`planBasket`, `beginBasket`,
+  `commitBasketLeg`, `basketLegSteps`, `requoteBasketLeg`, `cancelBasket`, `basketProgress`). Baskets are
+  not atomic.
+- **Sealed plans.** Plans and journey quotes are hash-checked on arrival and sent back unchanged; a
+  tampered plan fails with `INVALID_PLAN`, a journey that does not match its plan with `QUOTE_MISMATCH`.
+  Pinned to V2's own algorithms by golden vectors.
+- **CAIP-2 / CAIP-19 identities** in `src/caip.ts`; the tools still accept `{ chainId, token }`.
+- **`executionPlan` for V2 steps** with the plan's `verify` limits (`allowedTargets`, `allowedSpenders`,
+  `expectedRecipient`) and the allowance rule: raise to current plus amount, never unlimited.
+- **V2 error mapping** that keeps the API's `code`, `retryable` and `details`, with recovery hints; never
+  retries `QUOTE_MISMATCH`, `INVALID_SLIPPAGE`, `REQUOTE_REQUIRED`, `POLICY_DENIED` or the module
+  authorization codes.
+- **v2 instructions, prompts** (`v2_transfer`, `v2_journey`, `v2_basket`, `v2_track`,
+  `v2_autonomous_swap`) and **resources** (`empx://transfers/...`, `empx://journeys/...`).
+- **Contract tests** against a vendored copy of V2's `openapi.yaml`, and **golden vectors** from V2's
+  `core-types`.
+- `docs/V2-MIGRATION.md`, including the name collision with V2's internal MCP, which must be renamed
+  before publishing.
+
+### Changed
+
+- In v2 mode the V1-only tools are hidden and refused with `V1_ONLY_TOOL`, and cross-chain `execute`
+  fails with `V1_CROSS_CHAIN_UNAVAILABLE`.
+- **Autonomous mode on V2 is swap-only.** Cross-chain sends and two-order journeys are refused
+  (`AUTONOMOUS_CROSS_CHAIN_PENDING_D11`, `two_hop_second_signature_pending_d11`), and `slippageBps` is
+  required. Basket begin and leg commit are refused too.
+- `slippageBps` is sent to V2 only when the caller set it; an omitted value is reported as the server
+  default, not hidden.
+- The descriptions of `executeAndSend` and `agentWalletStatus`, the instructions and the README now say
+  the caps, allowlists and pause file are operator-local limits on this process; not enforced by EMPX; a
+  stolen agent key can spend regardless.
+- `docs/SPEC-001-empx-mcp-v1.md`: the x402 note no longer says the managed endpoint is absent from the
+  SDK. Checked against `empx-swap-sdk` 2.6.0 only.
+- Test-only helpers (`testFixtures.ts`, `v2TestHarness.ts`) are no longer compiled into `dist`.
+
 ## 0.3.0
 
 ### Added
