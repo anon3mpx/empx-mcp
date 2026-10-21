@@ -19,9 +19,9 @@ const plan = (name: string) => V.plans[name].plan as WirePlan;
 const codeOf = (f: () => void) => { try { f(); return undefined; } catch (e) { return toToolError(e, 't').code; } };
 const messageOf = (f: () => void) => { try { f(); return ''; } catch (e) { return String((e as Error).message); } };
 
-test('the fixture names the ruflo commit it came from', () => {
+test('the fixture names the cross-chain commit it came from', () => {
   assert.match(V.source.commit, /^[0-9a-f]{40}$/);
-  assert.equal(V.source.repo, 'ruflo');
+  assert.equal(V.source.repo, 'cross-chain');
   assert.deepEqual(V.source.files, ['plan.ts', 'journeyQuote.ts']);
 });
 

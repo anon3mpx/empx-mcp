@@ -1,6 +1,6 @@
 {
   "_comment": "openapi.yaml is a byte-for-byte copy; openapi.json is the same document parsed with the yaml package (2.8.1) so tests need no YAML parser. Re-vendor both together.",
-  "repo": "ruflo",
+  "repo": "cross-chain",
   "path": "empx-core/docs/integrators/openapi.yaml",
   "commit": "28a55a3a62e5b8804b0c7cbcd698f467d9296688",
   "lastTouchedBy": "28a55a3a62e5b8804b0c7cbcd698f467d9296688",

@@ -1,5 +1,5 @@
 // Contract tests against the vendored copy of empx-core's openapi.yaml (see fixtures/openapi.source.json for its
-// commit). Nothing here reads ruflo. Every request a V2 tool builds is matched to an operation in the spec
+// commit). Nothing here reads the cross-chain repository. Every request a V2 tool builds is matched to an operation in the spec
 // (path, method, required headers, body schema), every response the tests feed in is validated against the spec's
 // own schema before the parser sees it, and the vocabularies the client carries are compared with the spec's enums.
 import assert from 'node:assert/strict';

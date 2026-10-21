@@ -47,7 +47,7 @@ v1 tool list to the `develop` branch.
 
 ## V2 fixtures
 
-Two sets of fixtures in `src/v2/fixtures/` come from the V2 repository (`ruflo`, `empx-core`). Tests
+Two sets of fixtures in `src/v2/fixtures/` come from the V2 repository (the `cross-chain` repository, `empx-core`). Tests
 never read that repository at run time.
 
 - `openapi.yaml` is a byte-for-byte copy of `empx-core/docs/integrators/openapi.yaml`;
@@ -56,10 +56,10 @@ never read that repository at run time.
   disagree. To refresh: copy the new file, regenerate the JSON with the V2 repo's `yaml` package, update
   the record, run `contract.test.ts` and read what changed.
 - `golden-vectors.json` holds plan hashes, journey-quote hashes and tamper refusals produced by running
-  V2's own `core-types` (`plan.ts`, `journeyQuote.ts`) read-only, with the ruflo commit in `source`.
+  V2's own `core-types` (`plan.ts`, `journeyQuote.ts`) read-only, with the cross-chain commit in `source`.
   Regenerate it with a throwaway script run from outside the repo (for example with the V2 checkout's
   `tsx`, importing `core-types/src/plan.ts` and `journeyQuote.ts` by path) and never commit that script.
-  Do it only from a reviewed ruflo commit. A change in `golden.test.ts` means the V2 algorithm moved:
+  Do it only from a reviewed cross-chain commit. A change in `golden.test.ts` means the V2 algorithm moved:
   port it, do not edit the vectors.
 
 `testFixtures.ts` and `tools/v2TestHarness.ts` build plans with the same code under test, so they
