@@ -433,9 +433,8 @@ test('parked funds carry claim calldata and stuck funds preserve recovery eviden
   assert.equal(calls.length, 1);
 });
 
-// ── Same-chain quotes use the empseal rail ─────────────────────────────────
+// ── Same-chain quotes ──────────────────────────────────────────────────────
 import { quoteRequestFrom } from './v2Common.js';
-import { EmpxToolError } from '../../runtime/errors.js';
 
 const sameChainArgs = () => ({
   from: { chainId: 8453, token: '0x833589fCD6eDb6E08f4C7C32D4f71b54bdA02913', amount: '1000000', decimals: 6 },
@@ -448,18 +447,25 @@ const crossChainArgs = () => ({
   sender: SENDER,
 });
 
-test('a same-chain EVM quote asks for the direct-dex rail, the one /v2/quote serves', () => {
+test('a same-chain EVM quote leaves allowedRails open for V2 to choose', () => {
   const r = quoteRequestFrom(testConfig({ maxTier: 2 }), sameChainArgs(), 'quoteTransfer');
-  assert.deepEqual(r.allowedRails, ['direct-dex']);
+  assert.equal(r.allowedRails, undefined);
+  const pinned = quoteRequestFrom(
+    testConfig({ maxTier: 2 }),
+    { ...sameChainArgs(), allowedRails: ['empseal'] },
+    'quoteTransfer',
+  );
+  assert.deepEqual(pinned.allowedRails, ['empseal']);
 });
 
-test('a same-chain EVM quote refuses rails /v2/quote cannot serve, naming the basket route for empseal', () => {
-  for (const rails of [['cctp'], ['empseal'], ['direct-dex', 'empseal'], []])
-    assert.throws(
-      () => quoteRequestFrom(testConfig({ maxTier: 2 }), { ...sameChainArgs(), allowedRails: rails }, 'quoteTransfer'),
-      (e: EmpxToolError) =>
-        e.code === 'INVALID_ARGUMENTS' && /direct-dex/.test(e.message) && /planBasket/.test(e.message),
-    );
+test('settlementAssets passes through on quoteRequestFrom', () => {
+  const sa = { 'eip155:10': ['eip155:10/erc20:0x0b2c639c533813f4aa9d7837caf62653d097ff85'] };
+  const r = quoteRequestFrom(
+    testConfig({ maxTier: 2 }),
+    { ...crossChainArgs(), settlementAssets: sa },
+    'quoteTransfer',
+  );
+  assert.deepEqual(r.settlementAssets, sa);
 });
 
 test('a same-chain Solana quote is left to V2 (Jupiter), rails untouched', () => {
@@ -476,15 +482,16 @@ test('a same-chain Solana quote is left to V2 (Jupiter), rails untouched', () =>
   assert.equal(r.allowedRails, undefined);
 });
 
-test('no same-chain route on an aggregator chain points to a one-leg basket', async () => {
+test('no same-chain route with a different recipient hints that same-chain swaps pay sender', async () => {
   respond = () => ({ body: { plans: [] } });
   await assert.rejects(
     handleQuoteTransfer(config, {
       from: { chainId: 8453, token: USDC_BASE, amount: '1000000', decimals: 6 },
       to: { chainId: 8453, token: '0x4200000000000000000000000000000000000006' },
       sender: SENDER,
+      recipient: '0x2222222222222222222222222222222222222222',
     }),
-    (e) => toToolError(e).code === 'NO_ROUTE' && /planBasket/.test(toToolError(e).hint ?? ''),
+    (e) => toToolError(e).code === 'NO_ROUTE' && /equal to sender/.test(toToolError(e).hint ?? ''),
   );
 });
 
@@ -553,4 +560,31 @@ test('a bound plan that changes more than the deposit, or a missing one, is refu
     );
   }
   await assert.rejects(commitLate(undefined), (e) => /did not return the deposit address/.test(toToolError(e).message));
+});
+
+test('NO_ROUTE surfaces api_key spend-cap restrictions and hints at a smaller amount', async () => {
+  respond = () => ({
+    body: {
+      plans: [],
+      restricted: [
+        {
+          planId: 'p1',
+          rail: 'empseal',
+          tier: 1,
+          output: 'firm_minimum',
+          code: 'api_key_order_limit',
+          reason: "the order is above this API key's per-order cap of 100 USD",
+        },
+      ],
+    },
+  });
+  await assert.rejects(handleQuoteTransfer(config, args()), (e) => {
+    const t = toToolError(e);
+    return (
+      t.code === 'NO_ROUTE' &&
+      /api_key_order_limit/.test(t.message) &&
+      /per-order cap of 100 USD/.test(t.message) &&
+      /spend cap/.test(t.hint ?? '')
+    );
+  });
 });

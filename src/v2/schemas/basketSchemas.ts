@@ -95,7 +95,8 @@ export const V2_BASKET_TOOLS: Record<string, EmpxToolSchema> = {
   },
   cancelBasket: {
     name: 'cancelBasket',
-    description: 'V2. Cancel a basket that has no signed leg.',
+    description:
+      'V2. Cancel planned legs and committed legs that have not started executing yet; legs already submitted keep running.',
     inputSchema: { type: 'object', properties: { basketId }, required: ['basketId'] },
   },
   basketProgress: {

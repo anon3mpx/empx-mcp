@@ -401,9 +401,9 @@ const LOCAL_TOOLS: Record<string, EmpxToolSchema> = {
   executeAndSend: {
     name: 'executeAndSend',
     description:
-      'AUTONOMOUS MODE ONLY. Swaps on one chain through the V2 API for the agent wallet: plans a one-leg basket (routed ' +
-      "through V2's aggregator), checks every step of the plan locally (the router V2 pins for the chain, calldata decoded), " +
-      'commits the leg, then signs and broadcasts: ' +
+      'AUTONOMOUS MODE ONLY. Swaps on one chain through the V2 API for the agent wallet: quotes the swap, checks every ' +
+      'step of the plan locally (the router V2 pins for the chain, calldata decoded) before committing, commits the ' +
+      'intent, then signs and broadcasts: ' +
       'approvals (only if needed, reset to 0 first when a partial allowance is left over), an eth_call simulation, the swap, ' +
       'and reports each transaction to the V2 API. ERC-20 input only: native input is refused (NATIVE_INPUT_UNSUPPORTED); ' +
       'native output works. A chain without the V2 aggregator is refused (NO_AUTONOMOUS_ROUTE). ' +

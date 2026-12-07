@@ -74,6 +74,20 @@ export const objective = {
     'earliest arrival, for example CCTP fast over standard at its higher fee.',
 } as const;
 
+export const settlementAssets = {
+  type: 'object',
+  minProperties: 1,
+  maxProperties: 8,
+  additionalProperties: {
+    type: 'array',
+    minItems: 1,
+    maxItems: 16,
+    items: { type: 'string' },
+  },
+  description:
+    'Optional map of CAIP-2 destination chain id -> CAIP-19 asset ids on that chain accepted as substitute outputs if no route reaches the requested asset (1-8 chains, 1-16 assets per chain).',
+} as const;
+
 export const transferProps = {
   from: fromField,
   to: toField,
@@ -85,5 +99,6 @@ export const transferProps = {
   slippageBps,
   allowedRails: { type: 'array', items: { type: 'string' }, description: 'Narrow the routes to these rails.' },
   deniedRails: { type: 'array', items: { type: 'string' }, description: 'Exclude these rails.' },
+  settlementAssets,
   objective,
 } as const;

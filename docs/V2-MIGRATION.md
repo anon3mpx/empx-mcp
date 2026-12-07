@@ -25,21 +25,21 @@ V1 tools have been removed; `empx-mcp` now targets the EmpX V2 API exclusively.
 
 ## 3. Tool mapping
 
-| Removed V1 tool                                                      | V2 replacement                                                                                     |
-| -------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
-| `quote`, `simulate`                                                  | `quoteTransfer` (or `priceTransfer` for wallet-less price checks)                                  |
-| `execute`                                                            | `quoteTransfer` -> `commitTransfer` (or a one-leg `planBasket` when prompted for same-chain swaps) |
-| `status`                                                             | `transferStatus` (supports `wait: true` for streamed updates)                                      |
-| `buildIntentActionMessage`, `submitIntentAction`, `confirmSubmitted` | `reportStep` (transactions) and `submitOrder` (signed orders)                                      |
-| `basket`, `multiswap`                                                | `planBasket`                                                                                       |
-| `executeBasket`                                                      | `beginBasket`, then `commitBasketLeg` per leg                                                      |
-| `basketStatus`                                                       | `basketProgress`                                                                                   |
-| `basketLegSubmitted`                                                 | `reportStep` against the leg's `intentId`                                                          |
-| `basketLegRetry`                                                     | `requoteBasketLeg`                                                                                 |
-| `basketCapabilities`                                                 | `capabilities`                                                                                     |
-| `scanWallet`                                                         | `scanBalances`, `quoteLiquidation`                                                                 |
-| `swap` / `getSupportedChains`                                        | `prepareSwap` (opt-in `localSwap`) / `listChains`                                                  |
-| `erc7683Resolve`, `erc7683Open`                                      | Removed                                                                                            |
+| Removed V1 tool                                                      | V2 replacement                                                    |
+| -------------------------------------------------------------------- | ----------------------------------------------------------------- |
+| `quote`, `simulate`                                                  | `quoteTransfer` (or `priceTransfer` for wallet-less price checks) |
+| `execute`                                                            | `quoteTransfer` -> `commitTransfer`                               |
+| `status`                                                             | `transferStatus` (supports `wait: true` for streamed updates)     |
+| `buildIntentActionMessage`, `submitIntentAction`, `confirmSubmitted` | `reportStep` (transactions) and `submitOrder` (signed orders)     |
+| `basket`, `multiswap`                                                | `planBasket`                                                      |
+| `executeBasket`                                                      | `beginBasket`, then `commitBasketLeg` per leg                     |
+| `basketStatus`                                                       | `basketProgress`                                                  |
+| `basketLegSubmitted`                                                 | `reportStep` against the leg's `intentId`                         |
+| `basketLegRetry`                                                     | `requoteBasketLeg`                                                |
+| `basketCapabilities`                                                 | `capabilities`                                                    |
+| `scanWallet`                                                         | `scanBalances`, `quoteLiquidation`                                |
+| `swap` / `getSupportedChains`                                        | `prepareSwap` (opt-in `localSwap`) / `listChains`                 |
+| `erc7683Resolve`, `erc7683Open`                                      | Removed                                                           |
 
 Added in V2: `priceTransfer`, `attachReference`, `submitSolanaTransaction`, `commitTransferWithGas`, `compositionStatus`, `meshCoverage`, `corridors`, `solanaBalance`, `journey*` tools, `cancelBasket`, `basketLegSteps`, plus opt-in `ramp*` and `ops*` tools.
 
@@ -47,10 +47,10 @@ Resources: `empx://chains`, `empx://chains/{chainId}/tokens`, `empx://mesh`, `em
 
 ## 4. Key flow differences
 
-- **Transfers:** `quoteTransfer` returns offers with `planId`, `minimumOutput`, and `slippage` (`caller` or `default`). `commitTransfer` returns an `executionPlan` of ordered wallet steps. Report broadcast transactions with `reportStep`, signed orders with `submitOrder`, and wallet-signed Solana transactions with `submitSolanaTransaction` (sign only; do not broadcast locally).
+- **Transfers:** `quoteTransfer` returns offers with `planId`, `minimumOutput`, and `slippage` (`caller` or `default`) for both cross-chain transfers and same-chain swaps (when `recipient` is the `sender`, the default). Optional `settlementAssets` lets callers narrow substitute destination assets. `commitTransfer` returns an `executionPlan` of ordered wallet steps. Report broadcast transactions with `reportStep`, signed orders with `submitOrder`, and wallet-signed Solana transactions with `submitSolanaTransaction` (sign only; do not broadcast locally).
 - **Economic review:** Offers flagged `warning`, `unpriced`, or `blocked` require explicit user confirmation via `acceptEconomicStatus` (in wallet mode). Agents cannot supply human consent on their own.
 - **Two-order journeys:** `journeyPlan` returns `direct`, `two_hop`, or `none`. Two-order journeys require two separate signatures; advance and branch using `journeyStatus` `view.nextAction`.
-- **Baskets, liquidations, and gas compositions:** None of these are atomic. Each leg/intent can succeed or fail independently and is never rolled back. Baskets support up to 10 legs.
+- **Baskets, liquidations, and gas compositions:** None of these are atomic. Each leg/intent can succeed or fail independently and is never rolled back. Baskets support up to 10 legs, and `cancelBasket` cancels both planned legs and committed legs that have not started executing yet.
 - **Slippage:** Omit `slippageBps` unless the user specifies one (valid ranges: `0–1000` for transfers, `0–10000` for liquidation). Never invent or clamp values.
 - **Wallet verification:** Always verify each step against `executionPlan.verify` (`allowedTargets`, `allowedSpenders`, `expectedRecipient`) before signing. Raise token allowances to `current + amount` rather than granting unlimited approvals (reset to `0` first for tokens that reject non-zero-to-non-zero updates).
 - **Webhooks (opt-in `ops`):** Register/rotate write signing secrets exclusively to `EMPX_SECRETS_DIR` (mode `0600`); verify webhook deliveries using HMAC-SHA256 over `<t>.<raw body>` from `x-empx-signature`.

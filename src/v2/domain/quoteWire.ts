@@ -23,6 +23,8 @@ export interface V2QuoteRequest {
   explicitRails?: readonly string[];
   allowedRails?: readonly string[];
   deniedRails?: readonly string[];
+  /** Per destination CAIP-2 chain, CAIP-19 substitute assets accepted when nothing reaches the requested asset. */
+  settlementAssets?: Record<string, readonly string[]>;
   /** How V2 ranks plans; left out unless the caller set it (the server default is best-output). */
   objective?: 'best-output' | 'fastest';
   /** /v2/journeys/quote only: offer a destination swap to the user's own connected EVM wallet. */
@@ -88,12 +90,21 @@ export interface WireQuoteResponse {
   [k: string]: unknown;
 }
 
-export function policyBody(r: Pick<V2QuoteRequest, 'maxTier' | 'explicitRails' | 'allowedRails' | 'deniedRails'>) {
+export function policyBody(
+  r: Pick<V2QuoteRequest, 'maxTier' | 'explicitRails' | 'allowedRails' | 'deniedRails' | 'settlementAssets'>,
+) {
   return {
     maxTier: r.maxTier,
     ...(r.explicitRails?.length ? { explicitRails: [...r.explicitRails] } : {}),
     ...(r.allowedRails?.length ? { allowedRails: [...r.allowedRails] } : {}),
     ...(r.deniedRails?.length ? { deniedRails: [...r.deniedRails] } : {}),
+    ...(r.settlementAssets && Object.keys(r.settlementAssets).length > 0
+      ? {
+          settlementAssets: Object.fromEntries(
+            Object.entries(r.settlementAssets).map(([chain, assets]) => [chain, [...assets]]),
+          ),
+        }
+      : {}),
   };
 }
 

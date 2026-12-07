@@ -1,16 +1,14 @@
-// src/tools/executeAndSend.ts
+// src/tools/autonomous/executeAndSend.ts
 //
 // Autonomous execution (EMPX_EXECUTION_MODE=autonomous only). executeAndSend
 // swaps on one chain through the V2 API's empseal rail and signs with the agent
-// wallet. The public /v2/quote never offers empseal (V2 strips it from allowedRails);
-// V2 routes a same-chain ERC-20 basket leg paying its own sender through empseal
-// itself, so the swap is a basket of one leg:
+// wallet:
 //
-//   guardrails -> plan basket -> begin -> commit leg -> leg plan -> verify
-//     -> approvals -> simulate -> send -> reportStep (against the leg's intent)
+//   guardrails -> quote (/v2/quote, empseal) -> verify plan & minimum USD
+//     -> commit (/v2/intents) -> approvals -> simulate -> send -> reportStep
 //
 // Cross-chain sends are refused (AUTONOMOUS_CROSS_CHAIN_PENDING_D11), and so is
-// native input: the empseal rail takes ERC-20 input only.
+// native input: autonomous mode accepts ERC-20 input only.
 //
 // Two rules shape everything below:
 //   1. Before anything is broadcast, failures THROW, so the agent can fix the
@@ -21,7 +19,7 @@
 //
 // Funds only ever go to the agent wallet: the quote's sender and recipient are
 // the agent's own address, the plan is checked step by step against that and
-// against the router V2 pins (src/v2/empsealRouters.ts, src/v2/autonomousVerify.ts), and
+// against the router V2 pins (empsealRouters.ts, autonomousVerify.ts), and
 // arguments that could route funds elsewhere are refused.
 import { existsSync } from 'node:fs';
 import { createHash, randomBytes } from 'node:crypto';
@@ -38,10 +36,9 @@ import { resolveRpcProvider } from '../../runtime/rpc.js';
 import { withRpcRetry } from '../../runtime/rpcRetry.js';
 import { refuseAutonomousCrossChain, requireExplicitSlippage } from '../../autonomous/autonomous.js';
 import { raisedApproval } from '../../v2/domain/executionPlan.js';
-import { verifyAutonomousSwap } from '../../autonomous/autonomousVerify.js';
+import { EMPSEAL_RAIL, verifyAutonomousSwap } from '../../autonomous/autonomousVerify.js';
 import { empsealRouter } from '../../autonomous/empsealRouters.js';
 import { toAssetId } from '../../runtime/caip.js';
-import type { V2Client } from '../../v2/clients/client.js';
 import { makeClient, maxTierOf } from '../v2/v2Common.js';
 
 interface SendArgs {
@@ -56,7 +53,6 @@ interface SendArgs {
 const VALUE_MARGIN_BPS = 300;
 const ERC20 = new Interface(['function approve(address spender, uint256 amount) returns (bool)']);
 const WNATIVE = new Interface(['function WNATIVE() view returns (address)']);
-const LEG = 'swap';
 const isNative = (token: string) => token.toUpperCase() === 'NATIVE';
 
 interface TxStep extends SentTx {
@@ -222,65 +218,31 @@ async function sendOnce(
   const inputUsd = await value(config, a.from.chainId, a.from.token, BigInt(a.from.amount));
   checkCaps(inputUsd, ledger.spentToday(), g.maxTxUsd, g.maxDailyUsd);
 
-  // ── A basket of one leg, sender and recipient pinned to the agent wallet ──
-  // A fresh basket per attempt: a retry after a refusal before signing must quote again, not replay a stale leg.
+  // ── Quote directly on /v2/quote, sender and recipient pinned to the agent wallet ──
   const client = makeClient(config);
   const decimals = await valuation.decimals(config, chainId, a.from.token);
-  const basketKey = `eas_${createHash('sha256')
-    .update(`${wallet.address}:${a.idempotencyKey}:${randomBytes(8).toString('hex')}`)
-    .digest('hex')
-    .slice(0, 40)}`;
-  const basket = await client.baskets.plan(
-    {
-      sender: wallet.address,
-      recipient: wallet.address,
-      maxTier: maxTierOf(config),
-      legs: [
-        {
-          legId: LEG,
-          from: { asset: toAssetId(a.from.token, chainId), amount: a.from.amount, decimals },
-          toAsset: toAssetId(a.to.token, chainId),
-          slippageBps,
-        },
-      ],
-    },
-    { idempotencyKey: basketKey },
-  );
-  const leg = basket.legs.find((l) => l.legId === LEG);
-  if (!leg || leg.state !== 'planned') {
-    const why = leg?.reason ? ` (${String(leg.reason)})` : '';
+  const maxTier = maxTierOf(config);
+  const quoted = await client.quote({
+    from: { asset: toAssetId(a.from.token, chainId), amount: a.from.amount, decimals },
+    toAsset: toAssetId(a.to.token, chainId),
+    sender: wallet.address,
+    recipient: wallet.address,
+    slippageBps,
+    maxTier,
+    allowedRails: [EMPSEAL_RAIL],
+  });
+  const offer = quoted.plans.find((p) => p.plan.compiled.rail === EMPSEAL_RAIL && p.plan.guarantee.tier <= maxTier);
+  if (!offer) {
     throw new EmpxToolError(
       'NO_AUTONOMOUS_ROUTE',
-      `The V2 API found no empseal swap for this pair and amount${why}, so nothing was committed or sent.`,
+      'The V2 API found no empseal swap for this pair and amount, so nothing was committed or sent.',
       true,
       'Try a different pair or amount.',
     );
   }
-  let begun = false;
-  const refuse = async (e: unknown): Promise<never> => {
-    if (begun) await cancelQuietly(client, basket.basketId);
-    throw e;
-  };
-  let intentId = '';
-  let plan;
-  try {
-    await client.baskets.begin(basket.basketId, {
-      expectedVersion: basket.version,
-      idempotencyKey: `${basketKey}:begin`,
-    });
-    begun = true;
-    intentId = (await client.baskets.commitLeg(basket.basketId, LEG)).intentId;
-    const exec = await client.baskets.legExecution(basket.basketId, LEG);
-    if (exec.intentId !== intentId)
-      throw new EmpxToolError(
-        'UNSAFE_PLAN',
-        'Refusing to sign: the leg steps name a different intent than its commit.',
-      );
-    plan = exec.plan;
-  } catch (e) {
-    return refuse(e);
-  }
+  const { plan, journey } = offer;
 
+  // Verify the plan and its independent USD minimum BEFORE committing anything on V2.
   let checked;
   try {
     const wrappedNative = isNative(a.to.token) ? await wrappedNativeOf(wallet, chainId, pinnedRouter) : undefined;
@@ -295,27 +257,26 @@ async function sendOnce(
       ...(wrappedNative ? { wrappedNative } : {}),
     });
   } catch (err) {
-    return refuse(new EmpxToolError('UNSAFE_PLAN', `Refusing to sign: ${(err as Error).message}`));
+    throw new EmpxToolError('UNSAFE_PLAN', `Refusing to sign: ${(err as Error).message}`);
   }
   const { router, swap } = checked;
   const totalUsd = inputUsd; // An ERC-20 swap carries no native value (checked above).
   // The plan's own quote cannot vouch for itself: value the signed minimum independently.
-  let minimumUsd: number;
-  try {
-    minimumUsd = await value(config, chainId, a.to.token, BigInt(checked.minimumOut));
-  } catch (e) {
-    return refuse(e);
-  }
+  const minimumUsd = await value(config, chainId, a.to.token, BigInt(checked.minimumOut));
   const floorUsd = (inputUsd * (10_000 - slippageBps - VALUE_MARGIN_BPS)) / 10_000;
   if (minimumUsd < floorUsd) {
-    return refuse(
-      new EmpxToolError(
-        'UNSAFE_PLAN',
-        `Refusing to sign: the swap's minimum output is worth $${minimumUsd.toFixed(2)}, below $${floorUsd.toFixed(2)} ` +
-          `for an input worth $${inputUsd.toFixed(2)} at ${slippageBps} bps slippage.`,
-      ),
+    throw new EmpxToolError(
+      'UNSAFE_PLAN',
+      `Refusing to sign: the swap's minimum output is worth $${minimumUsd.toFixed(2)}, below $${floorUsd.toFixed(2)} ` +
+        `for an input worth $${inputUsd.toFixed(2)} at ${slippageBps} bps slippage.`,
     );
   }
+
+  const commitKey = `eas_${createHash('sha256')
+    .update(`${wallet.address}:${a.idempotencyKey}:${plan.hash}`)
+    .digest('hex')
+    .slice(0, 40)}`;
+  const { intentId } = await client.commit(plan, journey, wallet.address, { idempotencyKey: commitKey });
 
   // ── Broadcast. From the first send on, report instead of throwing. ───────
   const reservation = `${a.idempotencyKey}:${randomBytes(4).toString('hex')}`;
@@ -407,7 +368,6 @@ async function sendOnce(
       if (steps.length === 0) {
         ledger.release(reservation);
         ledger.forgetIdempotent(a.idempotencyKey);
-        await cancelQuietly(client, basket.basketId);
         throw new EmpxToolError('SIMULATION_FAILED', `The transaction would revert, so nothing was sent: ${reason}`);
       }
       return finish(
@@ -452,15 +412,6 @@ async function sendOnce(
       },
       steps.length > 0,
     );
-  }
-}
-
-/** Best effort: releases the basket's reservation when nothing will be signed. A committed, unsigned leg just expires. */
-async function cancelQuietly(client: V2Client, basketId: string): Promise<void> {
-  try {
-    await client.baskets.cancel(basketId);
-  } catch {
-    // The basket expires on its own.
   }
 }
 

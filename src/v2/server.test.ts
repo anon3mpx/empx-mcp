@@ -211,9 +211,9 @@ test('the instructions describe the V2 same-chain swap and never name the remove
   for (const text of [V2_SERVER_INSTRUCTIONS, V2_AUTONOMOUS_INSTRUCTIONS]) {
     assert.doesNotMatch(text, /\bexecute\b(?!AndSend)/);
   }
-  assert.match(V2_AUTONOMOUS_INSTRUCTIONS, /one-leg basket/);
+  assert.match(V2_AUTONOMOUS_INSTRUCTIONS, /quotes the swap on the V2 API/);
   assert.match(V2_AUTONOMOUS_INSTRUCTIONS, /NO_AUTONOMOUS_ROUTE/);
   assert.match(V2_AUTONOMOUS_INSTRUCTIONS, /NATIVE_INPUT_UNSUPPORTED/);
-  assert.match(V2_SERVER_INSTRUCTIONS, /same-chain EVM swap[^.]*quoteTransfer/i);
+  assert.match(V2_SERVER_INSTRUCTIONS, /same-chain swap[^.]*quoteTransfer/i);
   assert.match(V2_SERVER_INSTRUCTIONS, /planBasket/);
 });

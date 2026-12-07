@@ -18,7 +18,7 @@ import { V2ApiError } from '../../v2/domain/apiError.js';
 import { planStore } from '../../v2/domain/planStore.js';
 import { refuseAutonomousCrossChain, refuseAutonomousSolana } from '../../autonomous/autonomous.js';
 import {
-  SAME_CHAIN_BASKET_HINT,
+  SAME_CHAIN_RECIPIENT_HINT,
   isEvmSameChainSwap,
   makeClient,
   notesOf,
@@ -41,8 +41,15 @@ export async function handleQuoteTransfer(config: EmpxMcpConfig, args: Record<st
       next: 'Show the user journey.minimumOutput and journey.slippage (origin and tolerance), then commitTransfer with the planId.',
     });
   } catch (e) {
-    if (e instanceof EmpxToolError && e.code === 'NO_ROUTE' && isEvmSameChainSwap(a))
-      throw new EmpxToolError(e.code, e.message, e.retryable, SAME_CHAIN_BASKET_HINT);
+    if (
+      e instanceof EmpxToolError &&
+      e.code === 'NO_ROUTE' &&
+      isEvmSameChainSwap(a) &&
+      a.recipient &&
+      a.recipient.toLowerCase() !== a.sender.toLowerCase()
+    ) {
+      throw new EmpxToolError(e.code, e.message, e.retryable, SAME_CHAIN_RECIPIENT_HINT);
+    }
     throw e;
   }
 }
@@ -57,9 +64,7 @@ export async function handlePriceTransfer(config: EmpxMcpConfig, args: Record<st
       'NO_ROUTE',
       'No route was found for this transfer.',
       false,
-      isEvmSameChainSwap({ ...a, sender: '' })
-        ? SAME_CHAIN_BASKET_HINT
-        : 'Try another pair, amount or chain; meshCoverage shows which pairs have a route.',
+      'Try another pair, amount or chain; meshCoverage shows which pairs have a route.',
     );
   const [best, ...rest] = [...offers].sort((x, y) => x.rank - y.rank);
   const view = (o: (typeof offers)[number]) => ({
