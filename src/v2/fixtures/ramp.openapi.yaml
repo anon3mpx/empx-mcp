@@ -1,0 +1,130 @@
+# V2 ramp paths are mounted only with EMPX_RAMPD_URL and RAMPD_CLIENT_SECRET_FILE.
+# The Bridge credential is never available to api or worker. Amounts here are USD/USDC decimal strings;
+# suggestedQuote.from.amount is instead USDC base units, decimals=6.
+capabilities:
+  get:
+    summary: Reviewed Bridge ramp capabilities (ramp:read)
+    responses:
+      '200': { description: 'enabled, blockers, supportedChainIds, features: kyc/onRamp/offRamp/delegatedActions' }
+signed:
+  post:
+    summary: Wallet-signed ramp action, or authenticated delegate with a live grant
+    description: |
+      Requires API key and the route's ramp module scope. Wallet requests include wallet, chainId and signedAction.
+      Partner identity comes from the API key tenant, never the body; agent identity comes from trusted server authority.
+      Delegates may only READ, PREVIEW, CREATE_ON_RAMP and CREATE_OFF_RAMP. Grants are checked in storage every call.
+      Signed actions use EIP-191 and exactly these newline-separated fields, with no trailing newline:
+      EMPX Ramp v1; action; lowercase wallet; chainId; payloadHash; nonce; timestamp; expiresAt.
+      payloadHash is SHA-256 of recursive sorted-key JSON, lowercasing EVM address strings and omitting undefined keys.
+      Payload is the complete body without signedAction; resource routes add resourceId. Timestamps are Unix seconds,
+      lifetime <=600 seconds, skew <=300 seconds. Nonces are single use. Contract/7702 wallets are explicitly unsupported.
+      REGISTER_WALLET: wallets/register, fields wallet and chainId, scope ramp:onboard.
+      RAMP_PROFILE: profile, scope ramp:read.
+      CREATE_KYC_HANDOFF: kyc-link, fullName/email/type/redirectUri, scope ramp:onboard; identity stays at Bridge.
+      REFRESH_KYC: kyc/refresh, scope ramp:onboard.
+      CREATE_BANK_LINK: bank-link, scope ramp:onboard; returns sessionId/linkToken/expiresAt.
+      EXCHANGE_BANK_LINK: bank-link/exchange, sessionId/publicToken, scope ramp:onboard; one-time owned session.
+      SYNC_EXTERNAL_ACCOUNTS: external-accounts, scope ramp:read; masked bank metadata only.
+      RAMP_PREVIEW: preview, direction/chainId/tokenAddress/fiatCurrency/fiatRail/amount/externalAccountId?, scope ramp:transfer.
+      CREATE_RAMP_TRANSFER: transfers, same input as preview, scope ramp:transfer.
+      RAMP_TRANSFER_STATUS: transfers/{id}/status, scope ramp:read.
+      CANCEL_RAMP_TRANSFER: transfers/{id}/cancel, scope ramp:transfer; wallet only, before funds received.
+      REPORT_RAMP_LEG2: transfers/{id}/leg2, intentId, scope ramp:transfer; wallet only. Existing ordinary V2 intent must
+      belong to the API tenant, spend the settled USDC and deliver to the wallet. Active/delivered intent cannot be replaced.
+      USD only; fiatRail ACH_PUSH/ACH/WIRE. On-ramp always delivers to the registered signed wallet.
+      Off-ramp requires owned active externalAccountId and returns depositInstructions with chainId/tokenAddress/depositAddress/amount.
+      Idempotency-Key required for wallet registration, KYC creation, bank-link creation and transfer creation.
+    parameters:
+      - in: header
+        name: Idempotency-Key
+        schema: { type: string, minLength: 1, maxLength: 128 }
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [wallet, chainId]
+            properties:
+              wallet: { type: string, pattern: '^0x[0-9a-fA-F]{40}$' }
+              chainId: { type: integer, enum: [8453, 42161, 10] }
+              signedAction:
+                type: object
+                required: [action, wallet, chainId, payloadHash, nonce, timestamp, expiresAt, signature]
+                properties:
+                  action: { type: string }
+                  wallet: { type: string }
+                  chainId: { type: integer }
+                  payloadHash: { type: string }
+                  nonce: { type: string, maxLength: 128 }
+                  timestamp: { type: integer }
+                  expiresAt: { type: integer }
+                  signature: { type: string }
+    responses:
+      '200':
+        description: |
+          V1-compatible ramp result. A completed on-ramp also has leg2.state (not_started/quoted/in_flight/delivered/failed),
+          intentId when reported, and suggestedQuote {from:{asset,amount,decimals},recipient} for not_started or failed.
+          Failed crypto leg never changes the provider transfer's COMPLETED state. Suggested amount is actual received USDC.
+      '401': { description: 'RAMP_SIGNATURE_INVALID, RAMP_ACTION_MISMATCH, RAMP_PAYLOAD_MISMATCH or RAMP_ACTION_EXPIRED' }
+      '403': { description: 'Module scope missing, RAMP_GRANT_REQUIRED, RAMP_GRANT_LIMIT, ownership or intent mismatch' }
+      '404': { description: 'Not configured or resource not owned' }
+      '409': { description: 'RAMP_NONCE_REUSED, idempotency conflict, state conflict or leg2 already started' }
+      '422': { description: 'KYC/ToS required, wallet unsupported or route unavailable' }
+      '502': { description: 'Provider or rampd unavailable; never exposes credentials or upstream identity data' }
+delegations:
+  get:
+    summary: List owned delegations or agent grants (ramp:delegate)
+    description: 'payload query parameter is JSON {wallet,chainId,signedAction}; action LIST_RAMP_DELEGATIONS, signed over wallet/chainId.'
+    parameters:
+      - in: query
+        name: payload
+        required: true
+        schema: { type: string }
+    responses:
+      '200': { description: 'Owned grants including operations, expiry and revocation state' }
+  post:
+    summary: Create delegation (ramp:delegate, wallet only)
+    description: |
+      Signed action CREATE_RAMP_DELEGATION. Body wallet/chainId/partner/delegateType/delegateId?/operations/directions/chainIds/
+      externalAccountIds/expiresAt/maxTransferUsd?. PARTNER delegate id is partner tenant. ExpiresAt is ISO, required, <=90 days.
+      Operations READ/PREVIEW/CREATE_ON_RAMP/CREATE_OFF_RAMP; optional maxTransferUsd is exact decimal USD per transfer.
+      agent-grants alias forces AGENT and takes agentId; action CREATE_RAMP_GRANT. No caller-provided agent identity grants authority.
+    responses:
+      '200': { description: Created grant }
+revoke:
+  post:
+    summary: Revoke owned delegation or agent grant immediately (ramp:delegate)
+    description: 'Signed wallet/chainId with resourceId added to payload. Action REVOKE_RAMP_DELEGATION or REVOKE_RAMP_GRANT for alias.'
+    parameters:
+      - in: path
+        name: id
+        required: true
+        schema: { type: string, format: uuid }
+    responses:
+      '200': { description: 'revoked: true' }
+transferResource:
+  parameters:
+    - in: path
+      name: id
+      required: true
+      schema: { type: string, format: uuid }
+  post:
+    $ref: '#/signed/post'
+webhook:
+  post:
+    summary: Bridge webhook; only public ramp endpoint
+    security: []
+    description: |
+      Raw JSON bytes forwarded unchanged to rampd. RSA SHA-256 PKCS1 signature covers timestamp + '.' + raw bytes.
+      x-webhook-signature: t=<13-digit Unix milliseconds>,v0=<base64 RSA signature>. Absolute replay window 300 seconds.
+      Event id deduplicated durably; webhook triggers provider fetch, never blindly applies supplied event-object state.
+      Polling remains the source of truth. Duplicate/equal or older providerUpdatedAt cannot overwrite a transfer.
+    parameters:
+      - in: header
+        name: x-webhook-signature
+        required: true
+        schema: { type: string }
+    responses:
+      '200': { description: Acknowledged or duplicate }
+      '400': { description: Invalid signature, envelope or replay timestamp }

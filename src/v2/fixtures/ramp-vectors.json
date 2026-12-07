@@ -1,0 +1,89 @@
+{
+  "source": {
+    "repo": "cross-chain",
+    "commit": "5a8566282b20440bc3a2412790355df6ca367849",
+    "file": "empx-core/server/packages/ramp/src/actions.ts"
+  },
+  "vectors": [
+    {
+      "name": "nested",
+      "payload": {
+        "z": 2,
+        "a": {
+          "b": 1,
+          "a": false
+        }
+      },
+      "hash": "0x963f3a15d8bd0f124fd3805ae01be044c26af5cec1c8fd98be3caa32d922364e",
+      "action": {
+        "action": "RAMP_PREVIEW",
+        "wallet": "0xAbCdEf0123456789AbCdEf0123456789aBcDEf01",
+        "chainId": 8453,
+        "payloadHash": "0x963f3a15d8bd0f124fd3805ae01be044c26af5cec1c8fd98be3caa32d922364e",
+        "nonce": "0123456789abcdef0123456789abcdef",
+        "timestamp": 1800000000,
+        "expiresAt": 1800000300
+      },
+      "message": "EMPX Ramp v1\nRAMP_PREVIEW\n0xabcdef0123456789abcdef0123456789abcdef01\n8453\n0x963f3a15d8bd0f124fd3805ae01be044c26af5cec1c8fd98be3caa32d922364e\n0123456789abcdef0123456789abcdef\n1800000000\n1800000300"
+    },
+    {
+      "name": "address",
+      "payload": {
+        "a": [
+          {
+            "wallet": "0xAbCdEf0123456789AbCdEf0123456789aBcDEf01"
+          }
+        ]
+      },
+      "hash": "0xc0bfbf1825a5a2378dbc283cfdd2f40857683022dd6c7a7ffa6904abc964eb46",
+      "action": {
+        "action": "RAMP_PREVIEW",
+        "wallet": "0xAbCdEf0123456789AbCdEf0123456789aBcDEf01",
+        "chainId": 8453,
+        "payloadHash": "0xc0bfbf1825a5a2378dbc283cfdd2f40857683022dd6c7a7ffa6904abc964eb46",
+        "nonce": "0123456789abcdef0123456789abcdef",
+        "timestamp": 1800000000,
+        "expiresAt": 1800000300
+      },
+      "message": "EMPX Ramp v1\nRAMP_PREVIEW\n0xabcdef0123456789abcdef0123456789abcdef01\n8453\n0xc0bfbf1825a5a2378dbc283cfdd2f40857683022dd6c7a7ffa6904abc964eb46\n0123456789abcdef0123456789abcdef\n1800000000\n1800000300"
+    },
+    {
+      "name": "undefined",
+      "payload": {
+        "items": [
+          null,
+          1
+        ]
+      },
+      "restoreUndefined": true,
+      "hash": "0xf6b4f3bf17b376e8f4aea8c9fc242c894628956a220e744c1dc746f94cfedfee",
+      "action": {
+        "action": "RAMP_PREVIEW",
+        "wallet": "0xAbCdEf0123456789AbCdEf0123456789aBcDEf01",
+        "chainId": 8453,
+        "payloadHash": "0xf6b4f3bf17b376e8f4aea8c9fc242c894628956a220e744c1dc746f94cfedfee",
+        "nonce": "0123456789abcdef0123456789abcdef",
+        "timestamp": 1800000000,
+        "expiresAt": 1800000300
+      },
+      "message": "EMPX Ramp v1\nRAMP_PREVIEW\n0xabcdef0123456789abcdef0123456789abcdef01\n8453\n0xf6b4f3bf17b376e8f4aea8c9fc242c894628956a220e744c1dc746f94cfedfee\n0123456789abcdef0123456789abcdef\n1800000000\n1800000300"
+    },
+    {
+      "name": "nonAddress",
+      "payload": {
+        "hex": "0xAbCd"
+      },
+      "hash": "0x9c7684cab964aaca92fe7ec45cddc098bb04eb76f0ef28dbb13eaef055d7f013",
+      "action": {
+        "action": "RAMP_PREVIEW",
+        "wallet": "0xAbCdEf0123456789AbCdEf0123456789aBcDEf01",
+        "chainId": 8453,
+        "payloadHash": "0x9c7684cab964aaca92fe7ec45cddc098bb04eb76f0ef28dbb13eaef055d7f013",
+        "nonce": "0123456789abcdef0123456789abcdef",
+        "timestamp": 1800000000,
+        "expiresAt": 1800000300
+      },
+      "message": "EMPX Ramp v1\nRAMP_PREVIEW\n0xabcdef0123456789abcdef0123456789abcdef01\n8453\n0x9c7684cab964aaca92fe7ec45cddc098bb04eb76f0ef28dbb13eaef055d7f013\n0123456789abcdef0123456789abcdef\n1800000000\n1800000300"
+    }
+  ]
+}
