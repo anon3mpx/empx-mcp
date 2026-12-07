@@ -1,9 +1,17 @@
 {
   "name": "empx-mcp",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "MCP server exposing EmpX's cross-chain aggregator to AI agents (Claude Code, Codex, any MCP-aware host)",
   "license": "MIT",
-  "author": "Empx",
+  "author": "EmpX",
+  "homepage": "https://github.com/anon3mpx/empx-mcp#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/anon3mpx/empx-mcp.git"
+  },
+  "bugs": {
+    "url": "https://github.com/anon3mpx/empx-mcp/issues"
+  },
   "keywords": [
     "mcp",
     "model-context-protocol",
@@ -28,6 +36,7 @@
     "clean": "node -e \"require('node:fs').rmSync('dist', { recursive: true, force: true })\"",
     "build": "tsc",
     "prepack": "npm run build",
+    "prepublishOnly": "npm test && npm run lint && npm run format:check",
     "typecheck": "tsc --noEmit",
     "typecheck:test": "tsc --noEmit -p tsconfig.test.json",
     "test": "npm run clean && npm run typecheck:test && npm run build && node --import tsx --test \"src/**/*.test.ts\"",
@@ -39,7 +48,7 @@
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.30.0",
     "ajv": "^8.20.0",
-    "empx-swap-sdk": "^2.6.0",
+    "empx-swap-sdk": "^2.7.1",
     "ethers": "^6.0.0"
   },
   "devDependencies": {

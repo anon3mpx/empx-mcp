@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.4.0 - 2026-12-07
 
 ### Removed (breaking)
 
@@ -15,14 +15,14 @@
 - **Keyless x402 V2 API auth:** Optional `EMPX_X402_API_PAYMENT_KEY`, `EMPX_X402_API_MAX_PAYMENT_RAW`, and `EMPX_X402_API_NETWORKS` allow running without `EMPX_API_KEY`.
 - **Streaming progress notifications:** `journeyPlan` (when a client sends a progress token) and `transferStatus` (`wait: true`) stream live updates over MCP progress notifications.
 - **Opt-in `ramp` and `ops` toolsets:** Fiat ramp flows (`ramp*`), analytics/dashboard reads, and webhook lifecycle tools writing signing secrets exclusively to `EMPX_SECRETS_DIR` (mode `0600`).
-- **CAIP-2 / CAIP-19 support**, route ranking `objective` (`best-output` | `fastest`), connected-wallet fields on `journeyPlan`, economic consent handling, commit-time deposit binding checks, parked-funds `claimTx` / recovery fields, and V2 prompts & resources (`empx://mesh`, `empx://transfers/...`, `empx://journeys/...`, `empx://baskets/...`, `empx://compositions/...`).
+- **CAIP-2 / CAIP-19 support**, route ranking `objective` (`best-output` | `fastest`), `settlementAssets` substitute narrowing on quotes, connected-wallet fields on `journeyPlan`, economic consent handling, commit-time deposit binding checks, per-key spend-cap policy hints, parked-funds `claimTx` / recovery fields, and V2 prompts & resources (`empx://mesh`, `empx://transfers/...`, `empx://journeys/...`, `empx://baskets/...`, `empx://compositions/...`).
 
 ### Changed
 
+- **Direct same-chain quoting & autonomous execution:** Same-chain swaps go directly through `quoteTransfer` (when `recipient` equals `sender`) and `executeAndSend` quotes, verifies locally before committing, and commits directly.
 - **Leaner default tool surface:** `localSwap` and `pricing` toolsets are now opt-in via `EMPX_TOOLSETS` (alongside `ramp` and `ops`) to reduce default tool context size.
-- **Autonomous mode (`executeAndSend`):** Now targets the V2 API for same-chain ERC-20 swaps with explicit `slippageBps`, local plan verification before signing, and local-only `EMPX_SIGNER_*` spend guardrails. Cross-chain sends and two-order journeys are refused in autonomous mode.
-- **All V2 HTTP tools** now use per-request HTTP deadlines (`EMPX_HTTP_TIMEOUT_MS`) consistently without double-wrapping local tool deadlines.
-- **Baskets** are capped at 10 legs and remain non-atomic.
+- **Updated `empx-swap-sdk` dependency to `^2.7.1`** for upgraded chain router deployments and x402 RPC fixes.
+- **Baskets** are capped at 10 legs, remain non-atomic, and `cancelBasket` stops planned legs as well as committed legs that have not started executing yet.
 - **Retryable 409 conflicts** report wait/retry guidance with the same idempotency key and respect `retryAfterMs`.
 - **Slippage:** `slippageBps` is forwarded only when specified by the caller; API defaults are surfaced explicitly.
 
