@@ -34,6 +34,18 @@ const AUTHZ_RECOVERY: Readonly<Record<string, string>> = {
 };
 
 const POLICY_RECOVERY: ReadonlyArray<[RegExp, string]> = [
+  [
+    /^api_key_order_limit$/,
+    "This API key has a per-order USD spend cap and this order exceeds it. Reduce the amount or ask the key owner to raise the key's cap.",
+  ],
+  [
+    /^api_key_daily_limit$/,
+    "This API key has reached its rolling 24-hour USD spend cap. Wait for capacity or ask the key owner to raise the key's cap.",
+  ],
+  [
+    /^api_key_unpriced$/,
+    'This API key has a USD spend cap and the input asset has no independent USD price. Use a priced asset or ask the key owner.',
+  ],
   [/^agent_opt_in_unpriced_not_allowed$/, "The owner's acceptUnpriced opt-in is required; an agent cannot grant it."],
   [
     /^economic_unpriced_unhealthy$/,

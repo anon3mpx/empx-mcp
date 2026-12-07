@@ -120,6 +120,21 @@ test('Solana submission failures and economic opt-ins have actionable recovery',
   );
 });
 
+test('API key spend-cap POLICY_DENIED codes get actionable recovery text', () => {
+  assert.match(
+    toToolError(err(403, 'POLICY_DENIED', false, { code: 'api_key_order_limit' })).hint ?? '',
+    /per-order USD spend cap/,
+  );
+  assert.match(
+    toToolError(err(403, 'POLICY_DENIED', false, { code: 'api_key_daily_limit' })).hint ?? '',
+    /rolling 24-hour USD spend cap/,
+  );
+  assert.match(
+    toToolError(err(403, 'POLICY_DENIED', false, { code: 'api_key_unpriced' })).hint ?? '',
+    /independent USD price/,
+  );
+});
+
 test('a retryable 409 CONFLICT (an earlier order awaits its deposit) says wait and retry with the same key', () => {
   const fromHeader = toToolError(err(409, 'CONFLICT', true, undefined, 30_000));
   assert.equal(fromHeader.retryable, true);

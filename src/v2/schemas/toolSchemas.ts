@@ -47,6 +47,7 @@ const V2_CORE_TOOLS: Record<string, EmpxToolSchema> = {
         slippageBps: transferProps.slippageBps,
         allowedRails: transferProps.allowedRails,
         deniedRails: transferProps.deniedRails,
+        settlementAssets: transferProps.settlementAssets,
         objective: transferProps.objective,
       },
       required: ['from', 'to'],
@@ -55,8 +56,8 @@ const V2_CORE_TOOLS: Record<string, EmpxToolSchema> = {
   quoteTransfer: {
     name: 'quoteTransfer',
     description:
-      'V2. Find verified routes for one transfer: cross-chain, or a same-chain swap (on the direct-dex rail, where V2 runs ' +
-      'it; on chains with an EMPX aggregator use a one-leg planBasket instead). Nothing is signed or sent. Returns planId plus the ' +
+      'V2. Find verified routes for one transfer: cross-chain, or a same-chain swap (when recipient is the sender, the ' +
+      'default). Nothing is signed or sent. Returns planId plus the ' +
       'full-journey quote (input, expected and minimum output, every leg, itemized fees, slippage, expiry); other ' +
       'offers are listed as alternatives, each with its own planId. Show the user journey.minimumOutput and ' +
       'journey.slippage (origin and tolerance) before commitTransfer. minimumOutput null means the route only ' +

@@ -23,6 +23,7 @@ export interface TransferArgs {
   slippageBps?: number;
   allowedRails?: string[];
   deniedRails?: string[];
+  settlementAssets?: Record<string, string[]>;
   objective?: 'best-output' | 'fastest';
 }
 
@@ -34,15 +35,8 @@ export function setV2ClientFactoryForTests(f: ClientFactory | undefined): void {
 }
 
 export const MAX_OFFERS = 5;
-/** The same-chain EVM rail the public /v2/quote serves. V2 removes `empseal` from a caller's allowedRails
- *  (only its own basket legs and journey stages may use it), and enumerates a same-chain EVM swap only when every
- *  allowed rail is an internal swap rail (empx-core quoteRoute.ts, QuoteEnumeration.ts). By default V2 runs
- *  direct-dex only on chains without an EMPX aggregator (Ethereum, Unichain). */
-export const SAME_CHAIN_RAIL = 'direct-dex';
-/** Where an EVM same-chain swap goes when /v2/quote has none: V2 routes it through empseal itself. */
-export const SAME_CHAIN_BASKET_HINT =
-  'On a chain with an EMPX aggregator, swap with planBasket: one leg, recipient the sender, ERC-20 input. ' +
-  'V2 routes that leg through its empseal aggregator.';
+export const SAME_CHAIN_RECIPIENT_HINT =
+  'A same-chain EVM swap pays the signing wallet: omit recipient or set it equal to sender.';
 
 const isEvmSameChain = (fromAsset: string, toAsset: string) =>
   fromAsset.startsWith('eip155:') && fromAsset.split('/')[0] === toAsset.split('/')[0];
@@ -106,16 +100,6 @@ export function quoteRequestFrom(config: EmpxMcpConfig, a: TransferArgs, tool: s
   requireExplicitSlippage(config, a.slippageBps, tool);
   const fromAsset = toAssetId(a.from.token, a.from.chainId);
   const toAsset = toAssetId(a.to.token, a.to.chainId);
-  let allowedRails = a.allowedRails;
-  if (isEvmSameChain(fromAsset, toAsset)) {
-    if (allowedRails && !(allowedRails.length === 1 && allowedRails[0] === SAME_CHAIN_RAIL)) {
-      throw new EmpxToolError(
-        'INVALID_ARGUMENTS',
-        `${tool}: a same-chain EVM swap on /v2/quote can only use the ${SAME_CHAIN_RAIL} rail. ${SAME_CHAIN_BASKET_HINT}`,
-      );
-    }
-    allowedRails = [SAME_CHAIN_RAIL];
-  }
   return {
     from: { asset: fromAsset, amount: a.from.amount, decimals: a.from.decimals },
     toAsset,
@@ -124,8 +108,9 @@ export function quoteRequestFrom(config: EmpxMcpConfig, a: TransferArgs, tool: s
     ...(a.slippageBps !== undefined ? { slippageBps: a.slippageBps } : {}),
     maxTier: maxTierOf(config),
     ...(config.v2ExplicitRails ? { explicitRails: config.v2ExplicitRails } : {}),
-    ...(allowedRails ? { allowedRails } : {}),
+    ...(a.allowedRails ? { allowedRails: a.allowedRails } : {}),
     ...(a.deniedRails ? { deniedRails: a.deniedRails } : {}),
+    ...(a.settlementAssets ? { settlementAssets: a.settlementAssets } : {}),
     ...(a.objective ? { objective: a.objective } : {}),
   };
 }
@@ -154,8 +139,12 @@ export function presentOffers(
   const maxTier = maxTierOf(config);
   const within = r.plans.filter((p) => p.plan.guarantee.tier <= maxTier).slice(0, MAX_OFFERS);
   const quoteBatch = randomUUID();
-  // The API adds `restricted` (possibly empty) only for a key without crosschain:wallet.
-  const restrictedCaller = r.restricted !== undefined;
+  // The API adds `restricted` (possibly empty) for keys without crosschain:wallet, and also when a wallet key
+  // with a spend cap has an offer refused by its cap (in which case a withheld `blocked` offer stays executable).
+  const hasExecutableBlocked = (r.withheld ?? []).some(
+    (x) => x.journey.assessment?.status === 'blocked' && x.executableByApiKey,
+  );
+  const restrictedCaller = r.restricted !== undefined && !hasExecutableBlocked;
   const withheld = (r.withheld ?? [])
     .filter((x) => (x.plan?.guarantee.tier ?? x.journey.tier) <= maxTier)
     .map((x) => ({
@@ -186,15 +175,36 @@ export function presentOffers(
       ? ` ${r.substitutes.length} substitute asset(s) are offered (${r.substitutes.map((s) => s.asset).join(', ')}); ` +
         'none is committed for you: ask the user, then quote that asset explicitly.'
       : '';
+    const restrictedNote = r.restricted?.length
+      ? ` ${r.restricted.length} route(s) were restricted: ${r.restricted
+          .map((x) => {
+            const entry = x as { rail?: unknown; code?: unknown; reason?: unknown };
+            const head = [entry.rail, entry.code]
+              .filter((v): v is string => typeof v === 'string' && v.length > 0)
+              .join('/');
+            return head ? `${head}${typeof entry.reason === 'string' ? ` (${entry.reason})` : ''}` : JSON.stringify(x);
+          })
+          .join('; ')}.`
+      : '';
+    const capRestricted =
+      r.plans.length === 0 &&
+      (r.restricted ?? []).some((x) => {
+        const code = (x as { code?: unknown }).code;
+        return typeof code === 'string' && code.startsWith('api_key_');
+      });
     throw new EmpxToolError(
       r.plans.length > 0 ? 'TIER_ABOVE_MAX' : 'NO_ROUTE',
       (r.plans.length > 0
         ? `Every route found is above EMPX_MAX_TIER=${maxTier}.`
-        : 'No route was found for this transfer.') + subs,
+        : 'No route was found for this transfer.') +
+        restrictedNote +
+        subs,
       false,
       r.plans.length > 0
         ? 'Only the operator can raise EMPX_MAX_TIER.'
-        : 'Try another pair, amount or chain; meshCoverage shows which pairs have a route.',
+        : capRestricted
+          ? "Check this API key's USD spend cap or try a smaller amount."
+          : 'Try another pair, amount or chain; meshCoverage shows which pairs have a route.',
     );
   }
   const offers = within.map((x) => ({

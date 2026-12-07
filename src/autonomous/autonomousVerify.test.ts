@@ -97,11 +97,17 @@ test('refuses a chain V2 pins no empseal router on', () => {
   assert.throws(() => verifyAutonomousSwap(p, want({ chainId: 1 })), /router/);
 });
 
-test("refuses a router that is not V2's pin, including empx-swap-sdk's different Base router", () => {
+test("refuses any router that is not V2's pin (including retired Base router), and matches empx-swap-sdk 2.7.1", () => {
   assert.throws(() => verifyAutonomousSwap(empsealPlan({ router: ROUTER }), want()), /router/);
-  const sdk = getChainConfig(EMPSEAL_CHAIN).ROUTER_ADDRESS;
-  assert.notEqual(sdk.toLowerCase(), empsealRouter(EMPSEAL_CHAIN)!.toLowerCase());
-  assert.throws(() => verifyAutonomousSwap(empsealPlan({ router: sdk }), want()), /router/);
+  const retiredBase = '0xB12b7C117434B58B7623f994F4D0b4af7BC0Ac37';
+  assert.throws(() => verifyAutonomousSwap(empsealPlan({ router: retiredBase }), want()), /router/);
+  for (const chainId of [10, 8453, 42161]) {
+    assert.equal(
+      getChainConfig(chainId).ROUTER_ADDRESS.toLowerCase(),
+      empsealRouter(chainId)!.toLowerCase(),
+      `empx-swap-sdk matches V2 router on chain ${chainId}`,
+    );
+  }
 });
 
 test('refuses an approval for another token or amount', () => {

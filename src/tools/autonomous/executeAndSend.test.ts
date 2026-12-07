@@ -13,15 +13,13 @@ import type { PlanCall } from '../../autonomous/agentWallet.js';
 import { EmpxToolError } from '../../runtime/errors.js';
 import { testConfig } from '../../test/testUtils.js';
 import { installV2Fetch, type Call } from '../v2/v2TestHarness.js';
-import { empsealPlan, EMPSEAL_CHAIN, WETH_BASE, NOW } from '../../v2/testFixtures.js';
+import { empsealPlan, wireOffer, EMPSEAL_CHAIN, WETH_BASE, NOW } from '../../v2/testFixtures.js';
 import type { WirePlan } from '../../v2/domain/plan.js';
 
 const TOKEN = '0x833589fcd6edb6e08f4c7c32d4f71b54bda02913'; // USDC on Base
 const OUT = WETH_BASE;
 const CHAIN = EMPSEAL_CHAIN;
 const INTENT = 'in_test_1';
-const BASKET = 'bk_test_1';
-const LEG = `/v2/baskets/${BASKET}/legs/swap`;
 
 class FakeWallet implements AgentWallet {
   readonly source = 'test';
@@ -62,23 +60,15 @@ interface Setup {
 
 type Route = { status?: number; body: unknown } | ((c: Call) => { status?: number; body: unknown });
 
-/** The empseal plan empx-core would build for this basket request's one leg. */
+/** The empseal plan empx-core would build for this quote request. */
 function planFor(c: Call, over: Parameters<typeof empsealPlan>[0] = {}): WirePlan {
-  const leg = c.body.legs[0];
   return empsealPlan({
     wallet: c.body.sender,
-    amountIn: leg.from.amount,
-    toNative: String(leg.toAsset).includes('/slip44:'),
+    amountIn: c.body.from.amount,
+    toNative: String(c.body.toAsset).includes('/slip44:'),
     ...over,
   });
 }
-const basketView = (state: string, status = 'quoted', reason: string | null = null) => ({
-  basketId: BASKET,
-  version: 1,
-  status,
-  legs: [{ legId: 'swap', state, intentId: null, intentStatus: null, nextAction: 'commit', reason }],
-  aggregate: { atomic: false, outcome: 'not_started' },
-});
 
 let restore: (() => void) | undefined;
 afterEach(() => restore?.());
@@ -88,8 +78,7 @@ function setup(
     guardrails?: Partial<Guardrails>;
     usdPerUnit?: number;
     plan?: (c: Call) => WirePlan;
-    basket?: Route;
-    legSteps?: (plan: WirePlan) => Route;
+    quote?: Route;
     steps?: Route;
   } = {},
 ): Setup {
@@ -119,32 +108,12 @@ function setup(
   valuation.decimals = async () => 6;
 
   const plan = opts.plan ?? ((c: Call) => planFor(c));
-  // The leg's plan is built from the basket request, as V2 builds it at plan time.
-  let legPlan: WirePlan | undefined;
-  const legSteps =
-    opts.legSteps ??
-    ((p: WirePlan) => ({
-      body: {
-        basketId: BASKET,
-        legId: 'swap',
-        intentId: INTENT,
-        execution: { plan: p },
-        walletSteps: ['source-approve', 'source-swap'],
-      },
-    }));
   const h = installV2Fetch({
-    'POST /v2/baskets': (c) => {
-      legPlan = plan(c);
-      const r = opts.basket ?? { status: 201, body: basketView('planned') };
-      return typeof r === 'function' ? r(c) : r;
+    'POST /v2/quote': (c) => {
+      if (opts.quote) return typeof opts.quote === 'function' ? opts.quote(c) : opts.quote;
+      return { body: { plans: [wireOffer(plan(c))] } };
     },
-    [`POST /v2/baskets/${BASKET}/begin`]: { body: basketView('planned', 'active') },
-    [`POST ${LEG}/commit`]: { body: { intentId: INTENT, replayed: false } },
-    [`GET ${LEG}/steps`]: (c) => {
-      const r = legSteps(legPlan!);
-      return typeof r === 'function' ? r(c) : r;
-    },
-    [`POST /v2/baskets/${BASKET}/cancel`]: { body: basketView('cancelled', 'cancelled') },
+    'POST /v2/intents': { body: { intentId: INTENT, kind: 'provider-direct', replayed: false } },
     [`POST /v2/intents/${INTENT}/steps`]: opts.steps ?? { body: { accepted: true, remaining: [] } },
   });
   restore = h.restore;
@@ -164,10 +133,10 @@ async function rejectsWith(p: Promise<unknown>, code: string) {
   await assert.rejects(p, (err: unknown) => err instanceof EmpxToolError && err.code === code);
 }
 
-const SIGNING = ['POST /v2/baskets', `POST /v2/baskets/${BASKET}/begin`, `POST ${LEG}/commit`, `GET ${LEG}/steps`];
-const REFUSED = [...SIGNING, `POST /v2/baskets/${BASKET}/cancel`];
+const SIGNING = ['POST /v2/quote', 'POST /v2/intents'];
+const REFUSED = ['POST /v2/quote'];
 
-test('swaps through V2: a one-leg basket, approve, swap, report against the leg intent', async () => {
+test('swaps through V2: quotes on empseal, verifies, commits, approves, swaps and reports', async () => {
   const { config, wallet, calls } = setup();
   const result = (await handleExecuteAndSend(config, sameChainArgs())) as Record<string, any>;
 
@@ -182,19 +151,13 @@ test('swaps through V2: a one-leg basket, approve, swap, report against the leg 
   const req = calls[0]!.body;
   assert.equal(req.sender, wallet.address);
   assert.equal(req.recipient, wallet.address);
-  assert.equal(req.maxTier, 2);
-  assert.deepEqual(req.legs, [
-    {
-      legId: 'swap',
-      from: { asset: `eip155:${CHAIN}/erc20:${TOKEN}`, amount: '5000', decimals: 6 },
-      toAsset: `eip155:${CHAIN}/erc20:${OUT.toLowerCase()}`,
-      slippageBps: 50,
-    },
-  ]);
-  assert.match(calls[0]!.headers['Idempotency-Key']!, /^eas_[0-9a-f]{40}$/);
-  assert.equal(calls[1]!.body.expectedVersion, 1);
+  assert.deepEqual(req.from, { asset: `eip155:${CHAIN}/erc20:${TOKEN}`, amount: '5000', decimals: 6 });
+  assert.equal(req.toAsset, `eip155:${CHAIN}/erc20:${OUT.toLowerCase()}`);
+  assert.equal(req.slippageBps, 50);
+  assert.deepEqual(req.policy, { maxTier: 2, allowedRails: ['empseal'] });
+  assert.match(calls[1]!.headers['Idempotency-Key']!, /^eas_[0-9a-f]{40}$/);
   assert.deepEqual(
-    calls.slice(4).map((c) => c.body.stepId),
+    calls.slice(2).map((c) => c.body.stepId),
     ['source-approve', 'source-swap'],
   );
   const router = getAddress(empsealRouter(CHAIN)!);
@@ -320,15 +283,15 @@ test('native output is swapped through swapNoSplitToETH', async () => {
   assert.equal(r.status, 'completed');
 });
 
-test('a skipped leg (no empseal route) is NO_AUTONOMOUS_ROUTE, and nothing is begun or sent', async () => {
+test('no empseal offer from /v2/quote is NO_AUTONOMOUS_ROUTE, and nothing is committed or sent', async () => {
   const { config, wallet, calls } = setup({
-    basket: { status: 201, body: basketView('skipped', 'quoted', 'no route') },
+    quote: { body: { plans: [] } },
   });
   await assert.rejects(
     handleExecuteAndSend(config, sameChainArgs()),
-    (e) => e instanceof EmpxToolError && e.code === 'NO_AUTONOMOUS_ROUTE' && /no route/.test(e.message),
+    (e) => e instanceof EmpxToolError && e.code === 'NO_AUTONOMOUS_ROUTE',
   );
-  assert.deepEqual(paths(calls), ['POST /v2/baskets']);
+  assert.deepEqual(paths(calls), ['POST /v2/quote']);
   assert.equal(wallet.sent.length, 0);
 });
 
@@ -345,18 +308,7 @@ test('a chain where V2 pins no empseal router is refused before any API call', a
   assert.equal(calls.length, 0);
 });
 
-test('leg steps that name another intent are refused and the basket is cancelled', async () => {
-  const { config, wallet, calls } = setup({
-    legSteps: (p) => ({
-      body: { basketId: BASKET, legId: 'swap', intentId: 'in_other', execution: { plan: p }, walletSteps: [] },
-    }),
-  });
-  await rejectsWith(handleExecuteAndSend(config, sameChainArgs()), 'UNSAFE_PLAN');
-  assert.deepEqual(paths(calls), REFUSED);
-  assert.equal(wallet.sent.length, 0);
-});
-
-test('refuses an unsafe plan before signing', async () => {
+test('refuses an unsafe plan before committing or signing', async () => {
   const { config, wallet, calls } = setup({
     plan: (c) => planFor(c, { to: '0x000000000000000000000000000000000000dEaD' }),
   });
@@ -403,8 +355,8 @@ test('the same idempotencyKey twice commits once', async () => {
   const { config, calls } = setup();
   const first = await handleExecuteAndSend(config, sameChainArgs('once'));
   assert.deepEqual(await handleExecuteAndSend(config, sameChainArgs('once')), first);
-  assert.equal(paths(calls).filter((p) => p === 'POST /v2/baskets').length, 1);
-  assert.equal(paths(calls).filter((p) => p === `POST ${LEG}/commit`).length, 1);
+  assert.equal(paths(calls).filter((p) => p === 'POST /v2/quote').length, 1);
+  assert.equal(paths(calls).filter((p) => p === 'POST /v2/intents').length, 1);
 });
 
 test('routing, maxSplits and minSavingsBps are refused', async () => {
@@ -498,7 +450,7 @@ test('refuses a plan whose signed minimum is worth far less than the input, befo
   assert.equal(wallet.sent.length, 0);
 });
 
-test('a retry after a failed simulation plans a new basket under a new key', async () => {
+test('a retry after a failed simulation quotes and commits under a new key', async () => {
   let quotes = 0;
   // Like the API: every quote is a new plan with its own id and hash.
   const { config, wallet, calls } = setup({ plan: (c) => planFor(c, { id: `plan-empseal:${++quotes}` }) });
@@ -506,10 +458,8 @@ test('a retry after a failed simulation plans a new basket under a new key', asy
   wallet.simulateError = new Error('execution reverted');
   await rejectsWith(handleExecuteAndSend(config, sameChainArgs('sim')), 'SIMULATION_FAILED');
   wallet.simulateError = undefined;
-  // A replayed basket would hand back the old, possibly expired leg: every attempt plans afresh.
   await handleExecuteAndSend(config, sameChainArgs('sim'));
-  assert.equal(paths(calls).filter((p) => p === `POST /v2/baskets/${BASKET}/cancel`).length, 1);
-  const keys = calls.filter((c) => c.path === '/v2/baskets').map((c) => c.headers['Idempotency-Key']);
+  const keys = calls.filter((c) => c.path === '/v2/intents').map((c) => c.headers['Idempotency-Key']);
   assert.equal(keys.length, 2);
   assert.notEqual(keys[0], keys[1]);
 });
