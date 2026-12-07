@@ -5,7 +5,13 @@ dist/
 .vscode/
 .idea/
 
-# docs
+# docs & local agent artifacts
 docs/*
-!docs/SPEC-001-empx-mcp-v1.md
-.kilo/plans/
+!docs/V2-MIGRATION.md
+.kilo/
+.superpowers/
+
+# Graphify
+/.agents/skills/graphify/
+/graphify-out/
+src/graphify-out/

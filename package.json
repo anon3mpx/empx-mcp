@@ -18,7 +18,7 @@
   "types": "dist/index.d.ts",
   "files": [
     "dist/**/*",
-    "docs/SPEC-001-empx-mcp-v1.md",
+    "docs/V2-MIGRATION.md",
     "CHANGELOG.md"
   ],
   "bin": {
@@ -31,7 +31,10 @@
     "typecheck": "tsc --noEmit",
     "typecheck:test": "tsc --noEmit -p tsconfig.test.json",
     "test": "npm run clean && npm run typecheck:test && npm run build && node --import tsx --test \"src/**/*.test.ts\"",
-    "start": "node dist/cli.js"
+    "start": "node dist/cli.js",
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "format:check": "prettier --check ."
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.30.0",
@@ -40,9 +43,13 @@
     "ethers": "^6.0.0"
   },
   "devDependencies": {
+    "@eslint/js": "10.0.1",
     "@types/node": "^22.0.0",
+    "eslint": "10.14.0",
+    "prettier": "3.9.10",
     "tsx": "^4.20.0",
-    "typescript": "^5.6.0"
+    "typescript": "^5.6.0",
+    "typescript-eslint": "8.72.1"
   },
   "engines": {
     "node": ">=18"

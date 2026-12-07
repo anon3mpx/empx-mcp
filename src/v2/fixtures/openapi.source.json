@@ -1,0 +1,34 @@
+{
+  "repo": "cross-chain",
+  "path": "empx-core/docs/integrators/openapi.yaml",
+  "commit": "f883c2a56ddb70d0214dd792cb2ba3eac70bbc12",
+  "lastTouchedBy": "a5c6724a05a152f88b2ad960328a68eac576e83b",
+  "sha256": "708b4e29257f45cafe5432ac54a9fc7bb9249e81da65798dfac9651e0b452176",
+  "vendoredOn": "2026-12-07",
+  "files": [
+    {
+      "file": "openapi.yaml",
+      "sha256": "708b4e29257f45cafe5432ac54a9fc7bb9249e81da65798dfac9651e0b452176"
+    },
+    {
+      "file": "schemas.openapi.yaml",
+      "sha256": "e779fa4b75e78b526cd5514d72c3bccea3f6acfdfb0b2182fe76f5c115ed2351"
+    },
+    {
+      "file": "journeys.openapi.yaml",
+      "sha256": "207b19ebc58cbbc2f23fbe982c44467dd06941274d3f8b9ab81d144aadbf5553"
+    },
+    {
+      "file": "compositions.openapi.yaml",
+      "sha256": "900f7b5fa3bd5683fbc4a4ed6603b80a9e867d07ec95aaa533c8ec1e672d4295"
+    },
+    {
+      "file": "wallet.openapi.yaml",
+      "sha256": "adfd8fdb019e031d4455b6644ca38a0cd9342eb758961888489a5d698e9312ed"
+    },
+    {
+      "file": "ramp.openapi.yaml",
+      "sha256": "57d602e09c75a06d078bf702de0c143509a49f3d13839d0cfe2f39ea0241f6db"
+    }
+  ]
+}

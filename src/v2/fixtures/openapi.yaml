@@ -1,0 +1,456 @@
+openapi: 3.0.3
+info:
+  title: EMPX V2 API
+  version: "2"
+  description: |
+    Quote, commit, sign, submit and track cross-chain value transfers. Written for aggregator and wallet integrators.
+    Authority model: the API never holds a key. A transfer is a typed Plan; the user's wallet signs or sends the steps in it. Contract rails take a signature only
+    (the order was fixed and verified at commit), provider rails return deposit instructions. Money-moving calls are idempotent by `Idempotency-Key`.
+    All amounts are decimal strings of base units; asset ids are CAIP-19. There is NO default trust ceiling: every quote states `policy.maxTier`.
+    Fee percentages are not part of this document; the plan states what applies (`fees.maxTotalBps`, breakdown).
+servers:
+  - url: https://api.example.invalid
+    description: placeholder, set at deployment
+security:
+  - ApiKey: []
+components:
+  securitySchemes:
+    ApiKey:
+      type: apiKey
+      in: header
+      name: x-api-key
+      description: Identity and tier come from the key's row. A tier or tenant header is ignored.
+  parameters:
+    IdempotencyKey:
+      name: idempotency-key
+      in: header
+      required: true
+      schema: { type: string, pattern: '^[A-Za-z0-9_.:-]{8,128}$' }
+      description: The same key with the same body replays the stored result; the same key with a different body is 409 CONFLICT.
+    RequestId:
+      name: x-request-id
+      in: header
+      required: false
+      schema: { type: string, pattern: '^[A-Za-z0-9_.:-]{8,64}$' }
+      description: Echoed on every response (a fresh UUID when absent or malformed). Quote it to support.
+    IntentId:
+      name: intentId
+      in: path
+      required: true
+      schema: { type: string }
+    BasketId:
+      name: basketId
+      in: path
+      required: true
+      schema: { type: string }
+    WebhookId:
+      name: webhookId
+      in: path
+      required: true
+      schema: { type: string }
+    JourneyId:
+      name: journeyId
+      in: path
+      required: true
+      schema: { type: string }
+    LegId:
+      name: legId
+      in: path
+      required: true
+      schema: { type: string }
+  headers:
+    XRequestId:
+      description: The request id (yours, or generated).
+      schema: { type: string }
+    RetryAfter:
+      description: Seconds to wait (rate limit, quota, or payment pending).
+      schema: { type: integer }
+  schemas:
+    Error: { $ref: './schemas.openapi.yaml#/components/schemas/Error' }
+    AssetAmount: { $ref: './schemas.openapi.yaml#/components/schemas/AssetAmount' }
+    QuoteRequest: { $ref: './schemas.openapi.yaml#/components/schemas/QuoteRequest' }
+    JourneyQuoteRequest: { $ref: './schemas.openapi.yaml#/components/schemas/JourneyQuoteRequest' }
+    Plan: { $ref: './schemas.openapi.yaml#/components/schemas/Plan' }
+    AmountJson: { $ref: './schemas.openapi.yaml#/components/schemas/AmountJson' }
+    JourneyFeeBucket: { $ref: './schemas.openapi.yaml#/components/schemas/JourneyFeeBucket' }
+    JourneyQuote: { $ref: './schemas.openapi.yaml#/components/schemas/JourneyQuote' }
+    QuoteOffer: { $ref: './schemas.openapi.yaml#/components/schemas/QuoteOffer' }
+    RestrictedRoute: { $ref: './schemas.openapi.yaml#/components/schemas/RestrictedRoute' }
+    BelowMinimum: { $ref: './schemas.openapi.yaml#/components/schemas/BelowMinimum' }
+    QuoteResponse: { $ref: './schemas.openapi.yaml#/components/schemas/QuoteResponse' }
+    JourneyView: { $ref: './schemas.openapi.yaml#/components/schemas/JourneyView' }
+    JourneyLeg: { $ref: './schemas.openapi.yaml#/components/schemas/JourneyLeg' }
+    JourneyNext: { $ref: './schemas.openapi.yaml#/components/schemas/JourneyNext' }
+    JourneyDetail: { $ref: './schemas.openapi.yaml#/components/schemas/JourneyDetail' }
+    JourneyAdvance: { $ref: './schemas.openapi.yaml#/components/schemas/JourneyAdvance' }
+    JourneyPlanResponse: { $ref: './schemas.openapi.yaml#/components/schemas/JourneyPlanResponse' }
+    MeshView: { $ref: './schemas.openapi.yaml#/components/schemas/MeshView' }
+  responses:
+    Error:
+      description: Typed error (never leaks internals).
+      headers:
+        x-request-id: { $ref: '#/components/headers/XRequestId' }
+        retry-after: { $ref: '#/components/headers/RetryAfter' }
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+paths:
+  /v2/compositions:
+    $ref: './compositions.openapi.yaml#/commit'
+  /v2/compositions/{id}:
+    $ref: './compositions.openapi.yaml#/status'
+  /v2/wallet/scan:
+    $ref: './wallet.openapi.yaml#/scan'
+  /v2/wallet/solana-balance:
+    $ref: './wallet.openapi.yaml#/solanaBalance'
+  /v2/wallet/liquidate/quote:
+    $ref: './wallet.openapi.yaml#/liquidateQuote'
+  /v2/ramp/capabilities:
+    $ref: './ramp.openapi.yaml#/capabilities'
+  /v2/ramp/wallets/register:
+    $ref: './ramp.openapi.yaml#/signed'
+  /v2/ramp/profile:
+    $ref: './ramp.openapi.yaml#/signed'
+  /v2/ramp/kyc-link:
+    $ref: './ramp.openapi.yaml#/signed'
+  /v2/ramp/kyc/refresh:
+    $ref: './ramp.openapi.yaml#/signed'
+  /v2/ramp/bank-link:
+    $ref: './ramp.openapi.yaml#/signed'
+  /v2/ramp/bank-link/exchange:
+    $ref: './ramp.openapi.yaml#/signed'
+  /v2/ramp/external-accounts:
+    $ref: './ramp.openapi.yaml#/signed'
+  /v2/ramp/preview:
+    $ref: './ramp.openapi.yaml#/signed'
+  /v2/ramp/transfers:
+    $ref: './ramp.openapi.yaml#/signed'
+  /v2/ramp/transfers/{id}/status:
+    $ref: './ramp.openapi.yaml#/transferResource'
+  /v2/ramp/transfers/{id}/cancel:
+    $ref: './ramp.openapi.yaml#/transferResource'
+  /v2/ramp/transfers/{id}/leg2:
+    $ref: './ramp.openapi.yaml#/transferResource'
+  /v2/ramp/delegations:
+    $ref: './ramp.openapi.yaml#/delegations'
+  /v2/ramp/delegations/{id}/revoke:
+    $ref: './ramp.openapi.yaml#/revoke'
+  /v2/ramp/agent-grants:
+    $ref: './ramp.openapi.yaml#/delegations'
+  /v2/ramp/agent-grants/{id}/revoke:
+    $ref: './ramp.openapi.yaml#/revoke'
+  /v2/ramp/webhooks/bridge:
+    $ref: './ramp.openapi.yaml#/webhook'
+  /health:
+    get:
+      summary: Liveness
+      security: []
+      responses:
+        '200': { description: ok }
+  /v2/capabilities:
+    get:
+      summary: What can be planned right now, from executable evidence
+      security: []
+      responses:
+        '200': { description: capability snapshot; its `mesh` field is the same MeshView as /v2/capabilities/mesh }
+  /v2/capabilities/corridors:
+    get:
+      summary: Corridor matrix derived from the capability snapshot
+      security: []
+      responses:
+        '200': { description: corridors }
+  /v2/capabilities/mesh:
+    get:
+      summary: Directed mesh coverage with typed blocked reasons
+      description: Public and generated from the same snapshot as /v2/capabilities. Partial coverage is never labelled any-to-any; a deployment with no coverage source answers `unconfigured` (outside dev) or `dev-waived` (dev).
+      security: []
+      responses:
+        '200':
+          description: mesh coverage
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MeshView' }
+  /v2/quote:
+    post:
+      summary: Ranked, verified offers for one transfer; each carries the canonical full-journey quote
+      description: Quota is reserved before any provider or RPC compute. A keyless caller may pay per request (x402) when the deployment enables it.
+      parameters:
+        - { $ref: '#/components/parameters/RequestId' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/QuoteRequest' }
+      responses:
+        '200':
+          description: plans
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/QuoteResponse' }
+        default: { $ref: '#/components/responses/Error' }
+  /v2/intents:
+    post:
+      summary: Commit a plan together with the journey quote the user was shown (creates the intent; for contract rails the order and route are fixed here). A journey that is not exactly what the plan determines is refused with 400 QUOTE_MISMATCH.
+      parameters:
+        - { $ref: '#/components/parameters/IdempotencyKey' }
+        - { $ref: '#/components/parameters/RequestId' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [plan, journey, sender]
+              properties:
+                plan: { $ref: '#/components/schemas/Plan' }
+                journey: { $ref: '#/components/schemas/JourneyQuote' }
+                sender: { type: string }
+                humanAcceptance:
+                  type: object
+                  additionalProperties: false
+                  required: [status, policyVersion]
+                  description: Wallet callers only. Explicitly accepts the displayed economic status and policy version; required for every warning, unpriced or blocked commit. API-key and agent callers instead need the owner's scoped opt-in. Cannot waive execution verification.
+                  properties:
+                    status: { type: string, enum: [warning, unpriced, blocked] }
+                    policyVersion: { type: string, minLength: 1 }
+      responses:
+        '201':
+          description: >-
+            created; body `{intentId, kind, replayed, plan?}`. `plan` is present when the quoted plan's deposit step had `addressAt: "commit"`
+            (Bridge, Heleket): the provider order was created at commit and `plan` is the quoted plan with that deposit's `address` (and `memo`),
+            `compiled.trackingRef` and possibly an earlier `expiresAt` filled in, re-sealed. Execute `plan`, not the quote, after checking that
+            nothing else changed. A 409 CONFLICT (retryable, with a `Retry-After` header) means an earlier order from the same sender to the same recipient
+            on the same route is still waiting for the deposit sent for it.
+        '200': { description: 'replay of an earlier commit with the same key (same body, `plan` included)' }
+        default: { $ref: '#/components/responses/Error' }
+  /v2/intents/{intentId}:
+    get:
+      summary: "Status of an intent (tenant-scoped); streams updates over SSE when Accept: text/event-stream is sent"
+      parameters:
+        - { $ref: '#/components/parameters/IntentId' }
+      responses:
+        '200':
+          description: >-
+            Status, delivered amount, next steps, timestamps (`createdAt`, `updatedAt`, `expiresAt` in unix seconds), `etaSec` (estimated delivery duration in seconds or `null`), `claim` and `transactions`.
+            `claim` is non-null only while `status` is `parked` and no `parked_claimed` event follows the latest `destination_parked`:
+            `{ chain: "eip155:<id>", settler, key, recipient, token, amount }`. `settler` is the contract that emitted SettlementParked as the observer recorded it (never read from the plan);
+            call `SettlerBase.claim(bytes32 key, address to)` on it, on `chain`. `amount` is in base units. Otherwise `claim` is `null`.
+            `transactions` is `[{ kind: "source" | "destination", chain: "eip155:<id>", txHash, observedAt }]`, de-duplicated, in event order (`observedAt` is unix seconds). Source entries come from accepted step reports and source-chain events;
+            destination entries from delivered, parked and claimed events. Orphaned events and events with no recorded transaction hash are left out.
+            A non-terminal intent older than its rail's configured stuck threshold also has `recovery: { stuckSinceSec, holder, guidance }`.
+            `stuckSinceSec` is the current-status age in seconds (not a timestamp); `holder` is `provider`, `contract`, or `unknown`.
+            Guidance describes the recovery path without promising a refund or amount. Fresh and terminal intents omit this field.
+            When the caller sends `Accept: text/event-stream` (authenticated requests), the response streams `data: { type: "status", ... }` events on state changes, `data: { type: "ping", at }` heartbeats while idle, and a final `data: { type: "result", ... }` event on terminal arrival (or with `reconnect: true` if the stream reaches its max duration).
+        default: { $ref: '#/components/responses/Error' }
+  /v2/intents/{intentId}/orders:
+    post:
+      summary: Contract rails - submit the user's signature; the relayer sends the committed order
+      parameters:
+        - { $ref: '#/components/parameters/IntentId' }
+        - { $ref: '#/components/parameters/IdempotencyKey' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [signature]
+              properties:
+                signature: { type: string }
+      responses:
+        '202': { description: accepted (queued for relay) }
+        '200': { description: still being committed, retry }
+        default: { $ref: '#/components/responses/Error' }
+  /v2/intents/{intentId}/solana:
+    post:
+      summary: Verify and broadcast a wallet-signed Solana transaction
+      description: The stored message must be byte-identical and all required signatures valid. An expired step gives 409 REQUOTE_REQUIRED; a changed message gives 422 SOLANA_TX_MODIFIED; invalid signatures give 401; RPC failures give 502 SOLANA_SUBMIT_FAILED. A successful replay returns the same signature without broadcast, including after expiry. The signature is atomically bound as the provider reference. A `rpc` step is broadcast through the configured Solana RPC; a `jupiter-execute` step is posted with its committed request id to Jupiter's `/execute` (requires EMPX_JUPITER_API_KEY, otherwise 502 SOLANA_SUBMIT_FAILED). A deployment without EMPX_SOLANA_RPC_URL answers 501 UNSUPPORTED.
+      parameters:
+        - { $ref: '#/components/parameters/IntentId' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [signedTransaction]
+              properties:
+                signedTransaction: { type: string, maxLength: 1644, description: Base64 serialized Solana transaction; wallet signs but does not broadcast }
+      responses:
+        '200':
+          description: Submitted or replayed
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [signature, replayed]
+                properties:
+                  signature: { type: string }
+                  replayed: { type: boolean }
+        default: { $ref: '#/components/responses/Error' }
+  /v2/intents/{intentId}/steps:
+    post:
+      summary: Report the transaction hash for a wallet step; proven against the chain; repeating is harmless
+      parameters:
+        - { $ref: '#/components/parameters/IntentId' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [stepId, txHash]
+              properties:
+                stepId: { type: string }
+                txHash: { type: string }
+      responses:
+        '200': { description: "accepted (boolean), reason, remaining step ids" }
+        default: { $ref: '#/components/responses/Error' }
+  /v2/intents/{intentId}/reference:
+    post:
+      summary: Provider rails - attach the provider's own order reference for tracking
+      parameters:
+        - { $ref: '#/components/parameters/IntentId' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reference]
+              properties:
+                reference: { type: string }
+      responses:
+        '200': { description: attached }
+        default: { $ref: '#/components/responses/Error' }
+  /v2/journeys/quote:
+    $ref: './journeys.openapi.yaml#/paths/~1v2~1journeys~1quote'
+  /v2/journeys:
+    $ref: './journeys.openapi.yaml#/paths/~1v2~1journeys'
+  /v2/journeys/{journeyId}:
+    $ref: './journeys.openapi.yaml#/paths/~1v2~1journeys~1{journeyId}'
+  /v2/journeys/{journeyId}/advance:
+    $ref: './journeys.openapi.yaml#/paths/~1v2~1journeys~1{journeyId}~1advance'
+  /v2/journeys/{journeyId}/restart-quote:
+    $ref: './journeys.openapi.yaml#/paths/~1v2~1journeys~1{journeyId}~1restart-quote'
+  /v2/journeys/{journeyId}/accept-new-terms:
+    $ref: './journeys.openapi.yaml#/paths/~1v2~1journeys~1{journeyId}~1accept-new-terms'
+  /v2/analytics/overview:
+    get:
+      summary: Your own volume, fees and outcomes (tenant is the key's tenant, never a parameter)
+      parameters:
+        - { name: sinceSec, in: query, required: false, schema: { type: integer } }
+        - { name: untilSec, in: query, required: false, schema: { type: integer } }
+      responses:
+        '200': { description: overview }
+        default: { $ref: '#/components/responses/Error' }
+  /v2/dashboard/summary:
+    get:
+      summary: The dashboard module's view of your own activity (the same read model as the analytics overview, behind its own scope and kill switch)
+      parameters:
+        - { name: sinceSec, in: query, required: false, schema: { type: integer } }
+        - { name: untilSec, in: query, required: false, schema: { type: integer } }
+      responses:
+        '200': { description: overview }
+        default: { $ref: '#/components/responses/Error' }
+  /v2/webhooks:
+    post:
+      summary: Register a status webhook (https, public host, port 443). The signing secret is returned once.
+      description: >-
+        Deliveries carry `x-empx-signature: t=<unix SECONDS>,v1=<hmac>[,v1=...]`, HMAC-SHA256 over `<t>.<raw body>`; reject a `t` more than 300 seconds from your clock. See docs/integrators/webhooks.md.
+      responses:
+        '201': { description: created, with id and secret }
+        default: { $ref: '#/components/responses/Error' }
+    get:
+      summary: List the tenant's webhooks (never their secrets)
+      responses:
+        '200': { description: webhooks }
+        default: { $ref: '#/components/responses/Error' }
+  /v2/webhooks/{webhookId}:
+    delete:
+      summary: Disable a webhook
+      parameters:
+        - { $ref: '#/components/parameters/WebhookId' }
+      responses:
+        '200': { description: disabled }
+        default: { $ref: '#/components/responses/Error' }
+  /v2/webhooks/{webhookId}/rotate:
+    post:
+      summary: Add a new signing secret; the previous one keeps signing until retired
+      parameters:
+        - { $ref: '#/components/parameters/WebhookId' }
+      responses:
+        '200': { description: the new secret, shown once }
+        default: { $ref: '#/components/responses/Error' }
+  /v2/webhooks/{webhookId}/retire:
+    post:
+      summary: Stop signing with the older secret
+      parameters:
+        - { $ref: '#/components/parameters/WebhookId' }
+      responses:
+        '200': { description: retired }
+        default: { $ref: '#/components/responses/Error' }
+  /v2/baskets:
+    post:
+      summary: Plan a basket of independent orders (404 when the deployment has no basket service)
+      description: "The optional top-level `objective` (`best-output` default, or `fastest`) ranks every leg's plans as on `/v2/quote`; `fastest` picks CCTP fast over standard where it is offered."
+      parameters:
+        - { $ref: '#/components/parameters/IdempotencyKey' }
+      responses:
+        '201': { description: planned }
+        default: { $ref: '#/components/responses/Error' }
+  /v2/baskets/{basketId}:
+    get:
+      summary: Basket status
+      parameters:
+        - { $ref: '#/components/parameters/BasketId' }
+      responses:
+        '200': { description: status }
+        default: { $ref: '#/components/responses/Error' }
+  /v2/baskets/{basketId}/begin:
+    post:
+      summary: Start executing a basket at an acknowledged version
+      parameters:
+        - { $ref: '#/components/parameters/BasketId' }
+        - { $ref: '#/components/parameters/IdempotencyKey' }
+      responses:
+        '200': { description: begun }
+        default: { $ref: '#/components/responses/Error' }
+  /v2/baskets/{basketId}/cancel:
+    post:
+      summary: Cancel a basket that has no signed leg
+      parameters:
+        - { $ref: '#/components/parameters/BasketId' }
+      responses:
+        '200': { description: cancelled }
+        default: { $ref: '#/components/responses/Error' }
+  /v2/baskets/{basketId}/legs/{legId}/commit:
+    post:
+      summary: Commit one leg
+      parameters:
+        - { $ref: '#/components/parameters/BasketId' }
+        - { $ref: '#/components/parameters/LegId' }
+      responses:
+        '200': { description: committed }
+        default: { $ref: '#/components/responses/Error' }
+  /v2/baskets/{basketId}/legs/{legId}/steps:
+    get:
+      summary: A committed leg's intent and plan, with the ids of its wallet steps, so a wallet can sign and execute it
+      description: >-
+        Returns `intentId`, `execution.plan` (the plan the leg was committed with, same encoding as a quote's `execution.plan`; verify it before signing) and `walletSteps`. Perform the steps exactly as for a single order
+        (`POST /v2/intents/{id}/steps` for each transaction, `POST /v2/intents/{id}/orders` for the signed order). 409 CONFLICT when the leg is not committed. For API-key and agent callers the same D10 opt-in as the commit applies (403 POLICY_DENIED).
+      parameters:
+        - { $ref: '#/components/parameters/BasketId' }
+        - { $ref: '#/components/parameters/LegId' }
+      responses:
+        '200': { description: the leg's execution payload }
+        default: { $ref: '#/components/responses/Error' }
+  /v2/baskets/{basketId}/legs/{legId}/requote:
+    post:
+      summary: Re-quote one leg at an expected basket version
+      parameters:
+        - { $ref: '#/components/parameters/BasketId' }
+        - { $ref: '#/components/parameters/LegId' }
+      responses:
+        '200': { description: requoted }
+        default: { $ref: '#/components/responses/Error' }

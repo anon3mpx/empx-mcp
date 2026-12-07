@@ -1,0 +1,132 @@
+paths:
+  /v2/journeys/quote:
+    post:
+      summary: Quote a journey - a direct order, two transfers, or a transfer followed by a destination wallet swap
+      description: >-
+        Uses the /v2/quote fields and optional connected-wallet fields for a destination swap. Indirect routes are offered to wallet-facing integrators only (tenants holding the `crosschain:wallet` scope). API-key and agent callers cannot sign a second order through this API (pending D11). Not sold per request (x402).
+        Streaming: send `Accept: text/event-stream` and the reply is a stream of `data: <json>` events. Each `{type: "partial", quote}` carries the routes found so far (`plans` and `withheld`, ranked and labelled as in the final quote; nothing else is filled in yet), sent as each route is bound and assessed. The last event is `{type: "result", ...}` with exactly the body this call returns without streaming, or `{type: "error", status, error}`. The result is authoritative: commit from it.
+      parameters:
+        - { $ref: './openapi.yaml#/components/parameters/RequestId' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: './openapi.yaml#/components/schemas/JourneyQuoteRequest' }
+      responses:
+        '200':
+          description: direct, two_hop or none
+          content:
+            application/json:
+              schema: { $ref: './openapi.yaml#/components/schemas/JourneyPlanResponse' }
+        default: { $ref: './openapi.yaml#/components/responses/Error' }
+  /v2/journeys:
+    post:
+      summary: Commit ONLY the first order of a two-order journey, with the journey quote the user was shown
+      description: Refused with 403 POLICY_DENIED / details.code two_hop_second_signature_pending_d11 unless the caller is a wallet-facing integrator, before anything is committed. A journey that is not exactly what the two plans determine is 400 QUOTE_MISMATCH. The second order does not exist yet; it is built from the first leg's final delivery (POST .../advance).
+      parameters:
+        - { $ref: './openapi.yaml#/components/parameters/IdempotencyKey' }
+        - { $ref: './openapi.yaml#/components/parameters/RequestId' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [hop1, hop2Preview, journey, sender]
+              properties:
+                hop1: { $ref: './openapi.yaml#/components/schemas/Plan' }
+                hop2Preview: { $ref: './openapi.yaml#/components/schemas/Plan' }
+                journey: { $ref: './openapi.yaml#/components/schemas/JourneyQuote' }
+                tail: { type: string, enum: [swap], description: Echo the quote's tail if present. The sealed plans determine the second order and its signer. }
+                sender: { type: string }
+                humanAcceptance:
+                  type: object
+                  additionalProperties: false
+                  required: [status, policyVersion]
+                  description: Wallet callers only. Accepts the journey's displayed `assessment` status and policy version; required when either leg is held back by the value check. Each leg is judged afresh before the first order is created, and again when the second order is built; a leg labelled worse than the accepted status (or under another policy version) is refused with economic_acceptance_required, or, at advance, leaves the journey in requote_required with the funds at the intermediate.
+                  properties:
+                    status: { type: string, enum: [warning, unpriced, blocked] }
+                    policyVersion: { type: string, minLength: 1 }
+      responses:
+        '201': { description: "created; body {journeyId, hop1IntentId, replayed, hop1Plan?}. `hop1Plan` is present when the first leg's deposit was bound at commit (see POST /v2/intents `plan`): execute it instead of the quoted first leg." }
+        '200': { description: replay of an earlier commit with the same key }
+        default: { $ref: './openapi.yaml#/components/responses/Error' }
+  /v2/journeys/{journeyId}:
+    get:
+      summary: Where the journey is, where the funds are, the journey quote and the order awaiting a signature (tenant-scoped; a read - nothing is quoted or advanced)
+      parameters:
+        - { $ref: './openapi.yaml#/components/parameters/JourneyId' }
+      responses:
+        '200':
+          description: status
+          content:
+            application/json:
+              schema: { $ref: './openapi.yaml#/components/schemas/JourneyDetail' }
+        default: { $ref: './openapi.yaml#/components/responses/Error' }
+  /v2/journeys/{journeyId}/advance:
+    post:
+      summary: Build the second order from the first leg's final, net-verified delivery
+      description: Safe to repeat from any process; it never resubmits the first leg and creates the second order at most once. The second order is a new intent with its own order and nonce and needs a new signature - see `next` in the response and POST /v2/intents/{intentId}/orders.
+      parameters:
+        - { $ref: './openapi.yaml#/components/parameters/JourneyId' }
+      responses:
+        '200':
+          description: the journey after the attempt
+          content:
+            application/json:
+              schema: { $ref: './openapi.yaml#/components/schemas/JourneyAdvance' }
+        default: { $ref: './openapi.yaml#/components/responses/Error' }
+  /v2/journeys/{journeyId}/restart-quote:
+    post:
+      summary: The second order did not happen and the funds are with the user - quote it afresh from what was received
+      description: Changes nothing until the user accepts one offer with accept-new-terms. 409 CONFLICT unless the journey state asks for it (nextAction restart_hop2). Wallet-facing integrators only (D11 code otherwise).
+      parameters:
+        - { $ref: './openapi.yaml#/components/parameters/JourneyId' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [policy]
+              properties:
+                slippageBps: { type: integer, minimum: 0, maximum: 1000 }
+                policy: { $ref: './openapi.yaml#/components/schemas/QuoteRequest/properties/policy' }
+      responses:
+        '200':
+          description: offers for the second order, each with its journey quote
+          content:
+            application/json:
+              schema: { $ref: './openapi.yaml#/components/schemas/QuoteResponse' }
+        default: { $ref: './openapi.yaml#/components/responses/Error' }
+  /v2/journeys/{journeyId}/accept-new-terms:
+    post:
+      summary: The user accepts one offer from restart-quote; a new second-order attempt starts
+      description: The plan must spend exactly the received amount to the same recipient, with a slippage policy and a firm floor (POLICY_DENIED / terms_do_not_match_receipt otherwise), and its journey must be exactly what the plan determines (QUOTE_MISMATCH). The retired attempt stays in the journey's history. A new signature follows from advance. Wallet-facing integrators only (D11 code otherwise).
+      parameters:
+        - { $ref: './openapi.yaml#/components/parameters/JourneyId' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [plan, journey]
+              properties:
+                plan: { $ref: './openapi.yaml#/components/schemas/Plan' }
+                journey: { $ref: './openapi.yaml#/components/schemas/JourneyQuote' }
+                humanAcceptance:
+                  type: object
+                  additionalProperties: false
+                  required: [status, policyVersion]
+                  description: Wallet callers only. Accepts the new terms' displayed status and policy version when they are held back by the value check; it replaces the acceptance given at commit.
+                  properties:
+                    status: { type: string, enum: [warning, unpriced, blocked] }
+                    policyVersion: { type: string, minLength: 1 }
+      responses:
+        '200':
+          description: the journey after the new terms were accepted
+          content:
+            application/json:
+              schema: { $ref: './openapi.yaml#/components/schemas/JourneyDetail' }
+        default: { $ref: './openapi.yaml#/components/responses/Error' }

@@ -1,0 +1,95 @@
+# Independent Gas.zip composition. Migration 0020_compositions.sql is required.
+commit:
+  post:
+    summary: Commit a transfer and an independent Gas.zip destination gas top-up
+    description: >-
+      Uses the same plan, displayed-journey, verification and wallet/agent consent gates as POST /v2/intents for BOTH legs.
+      The primary must be a single-order non-Gas.zip plan, not Garden native-source. Gas must use gaszip and match the destination chain and recipient.
+      Mismatches return 400 COMPOSITION_MISMATCH; disallowed primaries return 400 COMPOSITION_PRIMARY_NOT_ALLOWED before either commit.
+      Client key K becomes K:primary and K:gas. Replays return the original composition, including gas commit failures.
+      A gas commit failure after primary commit still returns 201 with gasError; the primary is never rolled back.
+      Execute both returned intent IDs with the existing intent step/order/reference endpoints. No transactions are sent by composition commit.
+    parameters:
+      - { $ref: './openapi.yaml#/components/parameters/IdempotencyKey' }
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [sender, primary, gasTopUp]
+            properties:
+              sender: { type: string }
+              primary: { $ref: '#/leg' }
+              gasTopUp: { $ref: '#/leg' }
+    responses:
+      '201':
+        description: Created composition
+        content:
+          application/json:
+            schema: { $ref: '#/committed' }
+      '200':
+        description: Replay of original composition
+        content:
+          application/json:
+            schema: { $ref: '#/committed' }
+      default: { $ref: './openapi.yaml#/components/responses/Error' }
+status:
+  get:
+    summary: Tenant-scoped combined status of independent primary and gas intents
+    description: >-
+      Primary failure wins even if gas delivered. Primary delivered plus failed, refunded, expired unsigned gas or gas commit error is delivered_without_gas.
+      Both delivered/claimed is delivered; otherwise in_progress. Gas status retains its own evidence/recovery details.
+      An expired unsigned primary requires a new quote and fresh gas consent, reported as gas='requote-required'.
+      Two-order journey restarts cannot reuse compositions because two-order primaries are rejected.
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: string }
+    responses:
+      '200':
+        description: Combined status
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [compositionId, state, primary]
+              properties:
+                compositionId: { type: string }
+                state: { type: string, enum: [in_progress, delivered, delivered_without_gas, failed] }
+                primary: { type: object, description: Same status view as GET /v2/intents/{intentId} }
+                gas:
+                  oneOf:
+                    - { type: object, description: Intent status view or a gas commit error object with error string }
+                    - { type: string, enum: [requote-required] }
+      default: { $ref: './openapi.yaml#/components/responses/Error' }
+leg:
+  type: object
+  required: [plan, journey]
+  properties:
+    plan: { $ref: './openapi.yaml#/components/schemas/Plan' }
+    journey: { $ref: './openapi.yaml#/components/schemas/JourneyQuote' }
+    humanAcceptance:
+      type: object
+      required: [status, policyVersion]
+      additionalProperties: false
+      properties:
+        status: { type: string, enum: [warning, unpriced] }
+        policyVersion: { type: string, minLength: 1 }
+intent:
+  type: object
+  required: [intentId, kind, replayed]
+  properties:
+    intentId: { type: string }
+    kind: { type: string, enum: [contract, provider-direct] }
+    replayed: { type: boolean }
+committed:
+  type: object
+  required: [compositionId, replayed, primary]
+  properties:
+    compositionId: { type: string }
+    replayed: { type: boolean }
+    primary: { $ref: '#/intent' }
+    gas: { $ref: '#/intent' }
+    gasError: { type: string }
