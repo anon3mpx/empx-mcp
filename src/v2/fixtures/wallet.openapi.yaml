@@ -1,0 +1,128 @@
+scan:
+  post:
+    summary: Scan caller-supplied wallet tokens (wallet:read)
+    description: No token allowlist. At most 10 chains, 50 tokens per chain and 200 tokens total. EVM addresses are checksummed or refused. One chain failing does not fail the scan.
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema: { $ref: '#/schemas/ScanRequest' }
+    responses:
+      '200':
+        description: Balances, including unreadable tokens and per-chain RPC errors
+        content:
+          application/json:
+            schema: { $ref: '#/schemas/ScanResult' }
+      default: { $ref: './openapi.yaml#/components/responses/Error' }
+solanaBalance:
+  post:
+    summary: One Solana wallet's balance of one asset (wallet:read)
+    description: Native SOL (slip44:501) in lamports, or an SPL token summed over every token account the wallet holds for that mint. `decimals` is null when the wallet holds none of the token. Read through the API's Solana RPC; 404 when none is configured.
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [wallet, asset]
+            properties:
+              wallet: { type: string, description: Base58 Solana address }
+              asset: { type: string, description: CAIP-19 asset on Solana mainnet }
+    responses:
+      '200':
+        description: The balance in base units
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [asset, amount, decimals]
+              properties:
+                asset: { type: string }
+                amount: { type: string, description: Base units as a decimal string }
+                decimals: { type: [integer, 'null'] }
+      default: { $ref: './openapi.yaml#/components/responses/Error' }
+liquidateQuote:
+  post:
+    summary: Scan and plan a normal basket (wallet:read and basket:plan)
+    description: >-
+      Requires Idempotency-Key. The ten largest eligible balances by USD become independent legs.
+      Include selects balances and overrides dust/unpriced; exclude wins. Target is always skipped.
+      Native balances retain LIQUIDATE_NATIVE_RESERVE_WEI per chain; chains without a reserve cannot liquidate native.
+      Execution, acknowledgement of unroutable legs, signing and status use /v2/baskets unchanged.
+    parameters: [{ $ref: './openapi.yaml#/components/parameters/IdempotencyKey' }]
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            allOf:
+              - { $ref: '#/schemas/ScanRequest' }
+              - type: object
+                required: [target, maxTier]
+                properties:
+                  target: { type: string, description: CAIP-19 asset }
+                  maxTier: { type: integer, enum: [1, 2, 3] }
+                  recipient: { type: string }
+                  include: { type: array, maxItems: 210, items: { type: string } }
+                  exclude: { type: array, maxItems: 210, items: { type: string } }
+                  slippageBps: { type: integer, minimum: 0, maximum: 10000 }
+    responses:
+      '200':
+        description: Scan, nullable normal BasketView and skipped reasons. Null basket means no eligible balance.
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [scan, basket, skipped]
+              properties:
+                scan: { $ref: '#/schemas/ScanResult' }
+                basket: { type: object, nullable: true, description: Normal BasketView from /v2/baskets }
+                skipped:
+                  type: array
+                  items:
+                    type: object
+                    required: [asset, reason]
+                    properties:
+                      asset: { type: string }
+                      reason: { type: string, enum: [dust, unpriced, already-target, basket-leg-limit, excluded, unreadable, below-gas-reserve] }
+      default: { $ref: './openapi.yaml#/components/responses/Error' }
+schemas:
+  ScanRequest:
+    type: object
+    required: [wallet, tokensByChain]
+    properties:
+      wallet: { type: string }
+      tokensByChain:
+        type: object
+        minProperties: 1
+        maxProperties: 10
+        additionalProperties: { type: array, maxItems: 50, items: { type: string } }
+      includeNative: { type: boolean, default: true }
+      minUsd: { type: number, minimum: 0, default: 1 }
+  ScanResult:
+    type: object
+    required: [wallet, chains]
+    properties:
+      wallet: { type: string }
+      chains:
+        type: array
+        items:
+          type: object
+          required: [chainId, balances]
+          properties:
+            chainId: { type: integer }
+            error: { type: string, enum: [rpc-unavailable] }
+            balances:
+              type: array
+              items:
+                type: object
+                required: [asset, token, decimals, amount, usd, dust]
+                properties:
+                  asset: { type: string, description: CAIP-19 }
+                  token: { type: string }
+                  symbol: { type: string }
+                  decimals: { type: integer }
+                  amount: { type: string, pattern: '^[0-9]+$' }
+                  usd: { type: number, nullable: true }
+                  dust: { type: boolean }
+                  error: { type: string, enum: [unreadable] }

@@ -1,0 +1,5 @@
+dist
+node_modules
+package-lock.json
+# Vendored byte-for-byte from the cross-chain repo (see openapi.source.json); never reformat.
+src/v2/fixtures
