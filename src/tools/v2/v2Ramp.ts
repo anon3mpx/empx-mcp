@@ -8,6 +8,7 @@ import { RAMP_OPERATIONS } from '../../v2/clients/rampClient.js';
 import type { RampOperation } from '../../v2/clients/rampClient.js';
 import { V2_RAMP_TOOLS } from '../../v2/schemas/rampSchemas.js';
 import { isAutonomous } from '../../autonomous/autonomous.js';
+import { activeRampActionStore, defaultRampActionStore } from '../../v2/domain/planStore.js';
 import { makeClient } from './v2Common.js';
 import { handleQuoteTransfer } from './v2Transfer.js';
 interface ActionArgs {
@@ -25,7 +26,7 @@ interface StoredAction {
   resourceId?: string;
   used: boolean;
 }
-export const rampActionStore = new Map<string, StoredAction>();
+export const rampActionStore = defaultRampActionStore as Map<string, StoredAction>;
 const ajv = new Ajv({ strict: false });
 const prepareArgs = ajv.compile<ActionArgs>(V2_RAMP_TOOLS.rampPrepareAction!.inputSchema);
 const delegatedArgs = ajv.compile<ActionArgs>(V2_RAMP_TOOLS.rampDelegatedCall!.inputSchema);
@@ -122,14 +123,15 @@ export async function handleRampPrepareAction(config: EmpxMcpConfig, args: Recor
     now,
   );
   const rampActionId = `ra_${randomUUID()}`;
-  rampActionStore.set(rampActionId, {
+  const store = activeRampActionStore<StoredAction>();
+  store.set(rampActionId, {
     operation: args.operation,
     body,
     unsigned,
     resourceId: args.resourceId,
     used: false,
   });
-  while (rampActionStore.size > 64) rampActionStore.delete(rampActionStore.keys().next().value!);
+  while (store.size > 64) store.delete(store.keys().next().value!);
   return {
     rampActionId,
     message: rampActionMessage(unsigned),
@@ -140,7 +142,7 @@ export async function handleRampPrepareAction(config: EmpxMcpConfig, args: Recor
 export async function handleRampSubmitAction(config: EmpxMcpConfig, args: Record<string, unknown>) {
   refuseSigning(config);
   if (!submitArgs(args)) throw new EmpxToolError('INVALID_ARGUMENTS', ajv.errorsText(submitArgs.errors));
-  const a = rampActionStore.get(args.rampActionId);
+  const a = activeRampActionStore<StoredAction>().get(args.rampActionId);
   if (!a)
     throw new EmpxToolError('RAMP_ACTION_UNKNOWN', 'Unknown rampActionId.', false, 'Call rampPrepareAction again.');
   if (a.used)

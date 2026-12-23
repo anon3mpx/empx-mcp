@@ -1,4 +1,4 @@
-// src/tools/v2Transfer.ts
+// src/tools/v2/v2Transfer.ts
 //
 // V2 single-order transfers: quote, commit, report, sign, track. v2 mode only.
 // This server never signs here: commitTransfer returns steps for the user's wallet.
@@ -15,7 +15,7 @@ import { EmpxToolError } from '../../runtime/errors.js';
 import { buildV2ExecutionPlan } from '../../v2/domain/executionPlan.js';
 import { planAfterCommit } from '../../v2/domain/plan.js';
 import { V2ApiError } from '../../v2/domain/apiError.js';
-import { planStore } from '../../v2/domain/planStore.js';
+import { activePlanStore } from '../../v2/domain/planStore.js';
 import { refuseAutonomousCrossChain, refuseAutonomousSolana } from '../../autonomous/autonomous.js';
 import {
   SAME_CHAIN_RECIPIENT_HINT,
@@ -86,7 +86,7 @@ export async function handlePriceTransfer(config: EmpxMcpConfig, args: Record<st
 export async function handleCommitTransfer(config: EmpxMcpConfig, args: Record<string, unknown>) {
   refuseAutonomousCrossChain(config, 'commitTransfer');
   const planId = String(args.planId);
-  const stored = planStore.get(planId);
+  const stored = activePlanStore().get(planId);
   if (!stored) {
     throw new EmpxToolError('UNKNOWN_PLAN', 'No such plan, or it has expired.', false, 'Call quoteTransfer again.');
   }

@@ -3,8 +3,15 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { loadConfig } from './config/config.js';
 import { createEmpxMcpServer } from './mcp/server.js';
 import { loadAgentWallet } from './autonomous/agentWallet.js';
+import { formatDoctorReport, runDoctor } from './cli/doctor.js';
 
 async function main() {
+  const args = process.argv.slice(2);
+  if (args.includes('--doctor') || args[0] === 'doctor') {
+    const report = await runDoctor();
+    console.log(args.includes('--json') ? JSON.stringify(report, null, 2) : formatDoctorReport(report));
+    process.exit(report.ok ? 0 : 1);
+  }
   const config = loadConfig();
   if (config.executionMode === 'autonomous') {
     config.agentWallet = await loadAgentWallet(config);

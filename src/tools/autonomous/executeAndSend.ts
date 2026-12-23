@@ -46,6 +46,7 @@ interface SendArgs {
   to: { chainId: number; token: string };
   idempotencyKey: string;
   slippageBps?: number;
+  dryRun?: boolean;
 }
 
 /** How far below the input's USD value the signed minimum may be valued, beyond the slippage itself:
@@ -101,7 +102,7 @@ function requireAutonomous(config: EmpxMcpConfig): { wallet: AgentWallet; ledger
   return { wallet, ledger };
 }
 
-const SEND_ARGS = new Set(['from', 'to', 'idempotencyKey', 'slippageBps']);
+const SEND_ARGS = new Set(['from', 'to', 'idempotencyKey', 'slippageBps', 'dryRun']);
 
 export async function handleExecuteAndSend(config: EmpxMcpConfig, args: Record<string, unknown>) {
   const { wallet, ledger } = requireAutonomous(config);
@@ -116,6 +117,10 @@ export async function handleExecuteAndSend(config: EmpxMcpConfig, args: Record<s
   }
   const a = args as unknown as SendArgs;
   const fingerprint = JSON.stringify(args);
+
+  if (a.dryRun === true) {
+    return sendOnce(config, wallet, ledger, a, fingerprint);
+  }
 
   const running = inFlight.get(a.idempotencyKey);
   if (running) {
@@ -270,6 +275,28 @@ async function sendOnce(
       `Refusing to sign: the swap's minimum output is worth $${minimumUsd.toFixed(2)}, below $${floorUsd.toFixed(2)} ` +
         `for an input worth $${inputUsd.toFixed(2)} at ${slippageBps} bps slippage.`,
     );
+  }
+
+  if (a.dryRun === true) {
+    const current = await wallet.allowance(chainId, a.from.token, router);
+    const needsApproval = raisedApproval(current, BigInt(a.from.amount), { resetFirst: true }).length > 0;
+    return {
+      status: 'dry_run',
+      dryRun: true,
+      mode: 'same-chain',
+      wallet: wallet.address,
+      usd: totalUsd,
+      remainingDailyUsd: Math.max(0, g.maxDailyUsd - ledger.spentToday()),
+      planId: plan.id,
+      minimumOut: checked.minimumOut,
+      expectedOut: journey.expectedOutput.amount,
+      planExpiresAt: plan.expiresAt,
+      needsApproval,
+      transactions: [],
+      reported: {},
+      nextStep:
+        'Dry run passed all guardrails, USD caps, and router/calldata verification. Nothing was committed or broadcast. Re-run without dryRun to execute.',
+    };
   }
 
   const commitKey = `eas_${createHash('sha256')

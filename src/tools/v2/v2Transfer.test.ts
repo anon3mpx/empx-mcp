@@ -98,6 +98,7 @@ test('the result always shows minimumOutput and slippage.origin, and flags a ser
   respond = () => ({ body: quoteBody(samplePlan()) });
   const r = (await handleQuoteTransfer(config, args())) as any;
   assert.equal(r.terms.minimumOutput.amount, '99000000');
+  assert.deepEqual(r.terms.display, { input: '100', expectedOutput: '99.5', minimumOutput: '99' });
   assert.deepEqual(r.terms.slippage, { toleranceBps: 50, origin: 'default' });
   assert.equal(r.journey.slippage.origin, 'default');
   assert.match(r.notes[0], /default of 50 bps/);

@@ -1,4 +1,4 @@
-// src/v2/basketSchemas.ts
+// src/v2/schemas/basketSchemas.ts
 //
 // Basket tool schemas for the V2 API (v2 mode only; the V1 basket tools are hidden
 // there). openapi.yaml /v2/baskets; request bodies follow empx-core sdk/src/baskets.ts.
@@ -13,6 +13,19 @@ const expectedVersion = {
   description: 'The basket version you showed the user.',
 } as const;
 const NOT_ATOMIC = 'A basket is not atomic: each leg is its own order.';
+
+const basketOutputSchema = {
+  type: 'object' as const,
+  properties: {
+    basketId: { type: 'string' },
+    version: { type: 'integer' },
+    status: { type: 'string' },
+    legs: { type: 'array', items: { type: 'object' } },
+    aggregate: { type: 'object' },
+    note: { type: 'string' },
+    next: { type: 'string' },
+  },
+};
 
 export const V2_BASKET_TOOLS: Record<string, EmpxToolSchema> = {
   planBasket: {
@@ -51,6 +64,7 @@ export const V2_BASKET_TOOLS: Record<string, EmpxToolSchema> = {
       },
       required: ['sender', 'legs', 'idempotencyKey'],
     },
+    outputSchema: basketOutputSchema,
   },
   beginBasket: {
     name: 'beginBasket',
@@ -68,6 +82,7 @@ export const V2_BASKET_TOOLS: Record<string, EmpxToolSchema> = {
       },
       required: ['basketId', 'expectedVersion', 'idempotencyKey'],
     },
+    outputSchema: basketOutputSchema,
   },
   commitBasketLeg: {
     name: 'commitBasketLeg',
@@ -77,12 +92,31 @@ export const V2_BASKET_TOOLS: Record<string, EmpxToolSchema> = {
       "transaction, submitOrder for the signed order, both against the LEG's intentId. This server signs nothing. " +
       'Refused in autonomous mode.',
     inputSchema: { type: 'object', properties: { basketId, legId }, required: ['basketId', 'legId'] },
+    outputSchema: {
+      type: 'object',
+      properties: {
+        basketId: { type: 'string' },
+        legId: { type: 'string' },
+        intentId: { type: 'string' },
+        replayed: { type: 'boolean' },
+        executionPlan: { type: 'object' },
+      },
+    },
   },
   basketLegSteps: {
     name: 'basketLegSteps',
     description:
       "V2. Read a committed leg's intentId, plan and wallet steps again (409 CONFLICT if the leg is not committed).",
     inputSchema: { type: 'object', properties: { basketId, legId }, required: ['basketId', 'legId'] },
+    outputSchema: {
+      type: 'object',
+      properties: {
+        basketId: { type: 'string' },
+        legId: { type: 'string' },
+        intentId: { type: 'string' },
+        executionPlan: { type: 'object' },
+      },
+    },
   },
   requoteBasketLeg: {
     name: 'requoteBasketLeg',
@@ -92,16 +126,19 @@ export const V2_BASKET_TOOLS: Record<string, EmpxToolSchema> = {
       properties: { basketId, legId, expectedVersion },
       required: ['basketId', 'legId', 'expectedVersion'],
     },
+    outputSchema: basketOutputSchema,
   },
   cancelBasket: {
     name: 'cancelBasket',
     description:
       'V2. Cancel planned legs and committed legs that have not started executing yet; legs already submitted keep running.',
     inputSchema: { type: 'object', properties: { basketId }, required: ['basketId'] },
+    outputSchema: basketOutputSchema,
   },
   basketProgress: {
     name: 'basketProgress',
     description: "V2. Basket status: version, each leg's state and intent, and aggregate.outcome. " + NOT_ATOMIC,
     inputSchema: { type: 'object', properties: { basketId }, required: ['basketId'] },
+    outputSchema: basketOutputSchema,
   },
 };

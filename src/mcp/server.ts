@@ -1,4 +1,4 @@
-// src/server.ts
+// src/mcp/server.ts
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import {
   ListToolsRequestSchema,
@@ -25,8 +25,9 @@ import { serverInstructions } from './instructions.js';
 import { enabledToolNames } from '../config/toolsets.js';
 import { runWithLogSink, type LogSink } from './requestLog.js';
 import { runWithProgressSink, type ProgressSink } from './progress.js';
+import { createSessionStores, runWithSessionStores, type SessionStores } from '../v2/domain/planStore.js';
 import { PROMPTS, renderPrompt, type EmpxPrompt } from './prompts.js';
-import { STATIC_RESOURCES, RESOURCE_TEMPLATES, resolveResource } from './resources.js';
+import { STATIC_RESOURCES, RESOURCE_TEMPLATES, resolveResource, resourceLinksForResult } from './resources.js';
 import { handleExecuteAndSend, handleAgentWalletStatus } from '../tools/autonomous/executeAndSend.js';
 import {
   handleQuoteTransfer,
@@ -105,19 +106,19 @@ function stringify(value: unknown): string {
 }
 
 /** Read at runtime so serverInfo can never drift from the published version.
- *  `../package.json` resolves from both dist/server.js and src/server.ts. */
+ *  `../../package.json` resolves from both dist/mcp/server.js and src/mcp/server.ts. */
 const { version: PACKAGE_VERSION } = require('../../package.json') as { version: string };
 
-export function createEmpxMcpServer(config: EmpxMcpConfig): Server {
+export function createEmpxMcpServer(config: EmpxMcpConfig, stores: SessionStores = createSessionStores()): Server {
+  const validateArgs = createArgsValidator(TOOL_SCHEMAS);
+  const enabled = enabledToolNames(config, Object.keys(TOOL_SCHEMAS));
   const server = new Server(
     { name: 'empx-mcp', version: PACKAGE_VERSION },
     {
       capabilities: { tools: {}, prompts: {}, resources: {}, logging: {} },
-      instructions: serverInstructions(config),
+      instructions: serverInstructions(config, enabled),
     },
   );
-  const validateArgs = createArgsValidator(TOOL_SCHEMAS);
-  const enabled = enabledToolNames(config, Object.keys(TOOL_SCHEMAS));
 
   /** Runs one tool under the request's abort signal, log sink and optional
    *  progress sink. Shared by tools/call and resources/read so both get
@@ -134,9 +135,11 @@ export function createEmpxMcpServer(config: EmpxMcpConfig): Server {
         .sendLoggingMessage({ level, logger: 'empx-mcp', data: { tool: name, ...data } })
         .catch(() => undefined);
     };
-    return runWithLogSink(sink, () =>
-      runWithProgressSink(progressSink, () =>
-        runWithAbortSignal(signal, () => dispatch(name, args, config, validateArgs, signal)),
+    return runWithSessionStores(stores, () =>
+      runWithLogSink(sink, () =>
+        runWithProgressSink(progressSink, () =>
+          runWithAbortSignal(signal, () => dispatch(name, args, config, validateArgs, signal)),
+        ),
       ),
     );
   };
@@ -165,12 +168,12 @@ export function createEmpxMcpServer(config: EmpxMcpConfig): Server {
     try {
       const result = await run(name, a, extra.signal, progressSink);
       const text = stringify(result);
+      const links = resourceLinksForResult(name, result, enabled);
+      const content = [{ type: 'text' as const, text }, ...links];
       const declared = TOOL_SCHEMAS[name]?.outputSchema;
       const structured =
         isMcpObjectSchema(declared) && typeof result === 'object' && result !== null && !Array.isArray(result);
-      return structured
-        ? { content: [{ type: 'text', text }], structuredContent: JSON.parse(text) }
-        : { content: [{ type: 'text', text }] };
+      return structured ? { content, structuredContent: JSON.parse(text) } : { content };
     } catch (err) {
       return { content: [{ type: 'text', text: formatToolError(err, name) }], isError: true };
     }

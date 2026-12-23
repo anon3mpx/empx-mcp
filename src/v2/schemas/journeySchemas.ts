@@ -1,4 +1,4 @@
-// src/v2/journeySchemas.ts
+// src/v2/schemas/journeySchemas.ts
 //
 // Journey and mesh tool schemas (v2 mode only). See openapi.yaml /v2/journeys and
 // /v2/capabilities/mesh, and the MCP manifest in empx-core modules/manifests/crosschain.ts.
@@ -74,6 +74,17 @@ export const V2_JOURNEY_TOOLS: Record<string, EmpxToolSchema> = {
       },
       required: ['journeyPlanId'],
     },
+    outputSchema: {
+      type: 'object',
+      properties: {
+        journeyId: { type: 'string' },
+        hop1IntentId: { type: 'string' },
+        replayed: { type: 'boolean' },
+        idempotencyKey: { type: 'string' },
+        terms: { type: 'object' },
+        executionPlan: { type: 'object' },
+      },
+    },
   },
 
   journeyStatus: {
@@ -83,6 +94,15 @@ export const V2_JOURNEY_TOOLS: Record<string, EmpxToolSchema> = {
       'wait, advance, sign_hop2, restart_hop2, review, none), never on prose. `next` is the order awaiting a ' +
       'signature, with its wallet steps. A read: nothing is quoted or advanced.',
     inputSchema: { type: 'object', properties: { journeyId: idField }, required: ['journeyId'] },
+    outputSchema: {
+      type: 'object',
+      properties: {
+        view: { type: 'object' },
+        journey: { type: 'object' },
+        next: { type: ['object', 'null'] },
+        action: { type: 'string' },
+      },
+    },
   },
 
   journeyAdvance: {
@@ -93,6 +113,16 @@ export const V2_JOURNEY_TOOLS: Record<string, EmpxToolSchema> = {
       'see next.executionPlan. ' +
       WALLET_ONLY,
     inputSchema: { type: 'object', properties: { journeyId: idField }, required: ['journeyId'] },
+    outputSchema: {
+      type: 'object',
+      properties: {
+        view: { type: 'object' },
+        journey: { type: 'object' },
+        next: { type: ['object', 'null'] },
+        advance: { type: 'object' },
+        action: { type: 'string' },
+      },
+    },
   },
 
   journeyRestartQuote: {
@@ -132,6 +162,15 @@ export const V2_JOURNEY_TOOLS: Record<string, EmpxToolSchema> = {
         acceptEconomicStatus,
       },
       required: ['journeyId', 'planId'],
+    },
+    outputSchema: {
+      type: 'object',
+      properties: {
+        view: { type: 'object' },
+        journey: { type: 'object' },
+        next: { type: ['object', 'null'] },
+        action: { type: 'string' },
+      },
     },
   },
 

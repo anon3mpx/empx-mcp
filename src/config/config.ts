@@ -1,6 +1,6 @@
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { parseToolsets, type Toolset } from './toolsets.js';
+import { parseProfile, parseToolsets, PROFILES, type Profile, type Toolset } from './toolsets.js';
 import type { X402ApiConfig } from '../v2/clients/x402Auth.js';
 
 export type RpcMode = 'public' | 'private' | 'x402';
@@ -61,7 +61,9 @@ export interface EmpxMcpConfig {
   /** EMPX_TOOL_TIMEOUT_MS. Deadline for local SDK tools, which make RPC calls
    *  that httpTimeoutMs does not cover. Optional so test configs can omit it. */
   toolTimeoutMs?: number;
-  /** EMPX_TOOLSETS. Undefined means every toolset. */
+  /** EMPX_PROFILE. Named surface preset: full, core, readonly, ops. */
+  profile?: Profile;
+  /** EMPX_TOOLSETS. Undefined means every non-opt-in toolset. */
   toolsets?: ReadonlySet<Toolset>;
   /** EMPX_READ_ONLY. Hides and refuses every tool whose readOnlyHint is false. */
   readOnly?: boolean;
@@ -123,7 +125,14 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): EmpxMcpConfig 
   if (executionMode !== 'wallet' && executionMode !== 'autonomous') {
     throw new Error(`EMPX_EXECUTION_MODE must be "wallet" or "autonomous" -- got "${executionMode}"`);
   }
-  const readOnly = parseBool('EMPX_READ_ONLY', env.EMPX_READ_ONLY);
+  const profile = parseProfile(env.EMPX_PROFILE);
+  const parsedToolsets = parseToolsets(env.EMPX_TOOLSETS);
+  if (profile && parsedToolsets) {
+    throw new Error('EMPX_PROFILE cannot be combined with EMPX_TOOLSETS. Pick one.');
+  }
+  const profileSpec = profile ? PROFILES[profile] : undefined;
+  const readOnly = parseBool('EMPX_READ_ONLY', env.EMPX_READ_ONLY) || profileSpec?.readOnly === true;
+  const toolsets = parsedToolsets ?? (profileSpec?.toolsets ? new Set<Toolset>(profileSpec.toolsets) : undefined);
   if (env.EMPX_AGENT_ID) {
     throw new Error(
       'EMPX_AGENT_ID is no longer supported: the Partner API agent policy was removed with the V1 API. ' +
@@ -145,7 +154,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): EmpxMcpConfig 
       : undefined,
     httpTimeoutMs: parseHttpTimeoutMs(env.EMPX_HTTP_TIMEOUT_MS),
     toolTimeoutMs: parsePositiveMs('EMPX_TOOL_TIMEOUT_MS', env.EMPX_TOOL_TIMEOUT_MS, DEFAULT_TOOL_TIMEOUT_MS),
-    toolsets: parseToolsets(env.EMPX_TOOLSETS),
+    profile,
+    toolsets,
     readOnly,
     burnerWalletEnabled: parseBool('EMPX_ENABLE_BURNER_WALLET', env.EMPX_ENABLE_BURNER_WALLET),
     burnerWalletDir: env.EMPX_BURNER_WALLET_DIR || join(homedir(), '.empx-mcp', 'wallets'),

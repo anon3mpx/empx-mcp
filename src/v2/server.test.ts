@@ -98,7 +98,8 @@ test('a V2 API error reaches the agent in the V2 shape, with details and recover
 // ── Part 2: gating, resources, instructions, prompts ────────────────────────
 import { TOOL_SCHEMAS } from '../mcp/toolSchemas.js';
 import { PROMPTS } from '../mcp/prompts.js';
-import { V2_SERVER_INSTRUCTIONS, V2_AUTONOMOUS_INSTRUCTIONS } from './instructions.js';
+import { buildV2ServerInstructions, V2_SERVER_INSTRUCTIONS, V2_AUTONOMOUS_INSTRUCTIONS } from './instructions.js';
+import { enabledToolNames } from '../config/toolsets.js';
 import { installV2Fetch } from '../tools/v2/v2TestHarness.js';
 
 const names = async (c: ReturnType<typeof testConfig>) =>
@@ -189,7 +190,9 @@ test('empx://mesh is a resource served by meshCoverage', async () => {
 });
 
 test('the server hands each mode its own instructions', async () => {
-  assert.equal((await connect(v2())).getInstructions(), V2_SERVER_INSTRUCTIONS);
+  const cfg = v2();
+  const enabled = enabledToolNames(cfg, Object.keys(TOOL_SCHEMAS));
+  assert.equal((await connect(cfg)).getInstructions(), buildV2ServerInstructions(enabled));
   assert.equal((await connect(v2Auto())).getInstructions(), V2_AUTONOMOUS_INSTRUCTIONS);
 });
 
@@ -216,4 +219,41 @@ test('the instructions describe the V2 same-chain swap and never name the remove
   assert.match(V2_AUTONOMOUS_INSTRUCTIONS, /NATIVE_INPUT_UNSUPPORTED/);
   assert.match(V2_SERVER_INSTRUCTIONS, /same-chain swap[^.]*quoteTransfer/i);
   assert.match(V2_SERVER_INSTRUCTIONS, /planBasket/);
+});
+
+test('commitTransfer attaches a resource_link and server instances isolate PlanStore', async () => {
+  const plan = samplePlan();
+  globalThis.fetch = (async (input: string | URL | Request) => {
+    const url = String(input);
+    if (url.endsWith('/v2/quote')) {
+      return new Response(JSON.stringify({ plans: [wireOffer(plan)] }), { status: 200 });
+    }
+    return new Response(JSON.stringify({ intentId: 'in_link_1', kind: 'contract', replayed: false }), { status: 201 });
+  }) as typeof fetch;
+
+  const clientA = await connect(v2());
+  const clientB = await connect(v2());
+
+  const quote = await clientA.callTool({
+    name: 'quoteTransfer',
+    arguments: {
+      from: { chainId: 8453, token: '0x833589fCd6eDb6E08f4C7C32D4f71b54bdA02913', amount: '100000000', decimals: 6 },
+      to: { chainId: 10, token: '0x0b2C639c533813f4Aa9D7837CAf62653d097Ff85' },
+      sender: SENDER,
+    },
+  });
+  const planId = (quote.structuredContent as { planId: string }).planId;
+
+  // Server B must NOT see Server A's stored plan.
+  const wrongServer = await clientB.callTool({ name: 'commitTransfer', arguments: { planId } });
+  assert.equal(wrongServer.isError, true);
+  assert.equal(JSON.parse((wrongServer.content as Array<{ text: string }>)[0]!.text).error.code, 'UNKNOWN_PLAN');
+
+  // Server A commits its own plan and gets a resource_link to empx://transfers/in_link_1.
+  const commit = await clientA.callTool({ name: 'commitTransfer', arguments: { planId } });
+  assert.equal(commit.isError, undefined);
+  const blocks = commit.content as Array<{ type: string; uri?: string }>;
+  const link = blocks.find((b) => b.type === 'resource_link');
+  assert.ok(link, 'commitTransfer should include a resource_link block');
+  assert.equal(link.uri, 'empx://transfers/in_link_1');
 });

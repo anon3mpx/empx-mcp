@@ -1,4 +1,4 @@
-// src/resources.ts
+// src/mcp/resources.ts
 //
 // MCP resources: read-only state a host can attach to the conversation
 // without a tool call (and without a tool-approval prompt). Each one is a
@@ -41,11 +41,16 @@ const BASE_RESOURCE_TEMPLATES: ResourceTemplate[] = [
     uriTemplate: 'empx://chains/{chainId}/tokens',
     name: 'chain-tokens',
     title: 'Tokens on a chain',
-    description: 'Curated tokens on one chain, with addresses, decimals and roles.',
+    description:
+      'Curated tokens on one chain (numeric EVM chainId, CAIP-2 id, or "solana"), with addresses, CAIP-19 ids, decimals and roles.',
     tool: 'findTokens',
     match: (uri) => {
-      const m = /^empx:\/\/chains\/(\d+)\/tokens$/.exec(uri);
-      return m ? { chainId: Number(m[1]) } : undefined;
+      const m = /^empx:\/\/chains\/([^/]+)\/tokens$/.exec(uri);
+      if (!m) return undefined;
+      const raw = decodeURIComponent(m[1]!);
+      if (/^\d+$/.test(raw)) return { chainId: Number(raw) };
+      if (raw === 'solana' || raw.includes(':')) return { chain: raw };
+      return undefined;
     },
   },
 ];
@@ -123,4 +128,85 @@ export function resolveResource(uri: string): { tool: string; args: Record<strin
     if (args) return { tool: t.tool, args };
   }
   return undefined;
+}
+
+export interface ResourceLinkBlock {
+  type: 'resource_link';
+  uri: string;
+  name: string;
+  title: string;
+  description: string;
+  mimeType: 'application/json';
+}
+
+/** Builds MCP resource_link blocks for stateful V2 tool outputs when the backing status resource is enabled. */
+export function resourceLinksForResult(
+  toolName: string,
+  result: unknown,
+  enabled: ReadonlySet<string>,
+): ResourceLinkBlock[] {
+  if (!result || typeof result !== 'object' || Array.isArray(result)) return [];
+  const r = result as Record<string, unknown>;
+  const links: ResourceLinkBlock[] = [];
+  const id = (key: string) => (typeof r[key] === 'string' && r[key].length > 0 ? r[key] : undefined);
+
+  if (
+    (toolName === 'commitTransfer' || toolName === 'commitBasketLeg' || toolName === 'executeAndSend') &&
+    enabled.has('transferStatus')
+  ) {
+    const intentId = id('intentId');
+    if (intentId) {
+      links.push({
+        type: 'resource_link',
+        uri: `empx://transfers/${encodeURIComponent(intentId)}`,
+        name: `transfer-${intentId}`,
+        title: `Transfer ${intentId}`,
+        description: 'Live status of this V2 transfer intent.',
+        mimeType: 'application/json',
+      });
+    }
+  }
+  if (toolName === 'journeyCommit' && enabled.has('journeyStatus')) {
+    const journeyId = id('journeyId');
+    if (journeyId) {
+      links.push({
+        type: 'resource_link',
+        uri: `empx://journeys/${encodeURIComponent(journeyId)}`,
+        name: `journey-${journeyId}`,
+        title: `Journey ${journeyId}`,
+        description: 'Live status of this two-order journey.',
+        mimeType: 'application/json',
+      });
+    }
+  }
+  if (
+    (toolName === 'planBasket' || toolName === 'beginBasket' || toolName === 'quoteLiquidation') &&
+    enabled.has('basketProgress')
+  ) {
+    const basketId = id('basketId');
+    if (basketId) {
+      links.push({
+        type: 'resource_link',
+        uri: `empx://baskets/${encodeURIComponent(basketId)}`,
+        name: `basket-${basketId}`,
+        title: `Basket ${basketId}`,
+        description: 'Live progress of this V2 basket.',
+        mimeType: 'application/json',
+      });
+    }
+  }
+  if (toolName === 'commitTransferWithGas' && enabled.has('compositionStatus')) {
+    const compositionId = id('compositionId');
+    if (compositionId) {
+      links.push({
+        type: 'resource_link',
+        uri: `empx://compositions/${encodeURIComponent(compositionId)}`,
+        name: `composition-${compositionId}`,
+        title: `Composition ${compositionId}`,
+        description: 'Live status of this primary transfer + gas top-up composition.',
+        mimeType: 'application/json',
+      });
+    }
+  }
+  return links;
 }

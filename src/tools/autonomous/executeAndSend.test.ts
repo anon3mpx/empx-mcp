@@ -481,3 +481,38 @@ test('the swap is not sent once the plan expires while approvals confirm', async
   assert.match(r.nextStep, /expired/);
   assert.equal((await handleAgentWalletStatus(config, {})).spentLast24hUsd, 0);
 });
+
+test('dryRun verifies guardrails, caps, and plan without committing, spending, or consuming the idempotencyKey', async () => {
+  const { config, wallet, calls } = setup();
+  wallet.allowanceValue = 0n;
+  const dry = (await handleExecuteAndSend(config, { ...sameChainArgs('preflight-1'), dryRun: true })) as Record<
+    string,
+    any
+  >;
+  assert.equal(dry.status, 'dry_run');
+  assert.equal(dry.dryRun, true);
+  assert.equal(dry.needsApproval, true);
+  assert.deepEqual(dry.transactions, []);
+  assert.equal(wallet.sent.length, 0);
+  assert.equal(
+    calls.some((c) => c.path === '/v2/intents'),
+    false,
+    'dryRun must not commit on V2',
+  );
+  assert.equal((await handleAgentWalletStatus(config, {})).spentLast24hUsd, 0);
+
+  // Guardrails still reject during dryRun.
+  await rejectsWith(
+    handleExecuteAndSend(config, {
+      ...sameChainArgs('preflight-cap'),
+      from: { chainId: CHAIN, token: TOKEN, amount: '50000' },
+      dryRun: true,
+    }),
+    'GUARDRAIL_VIOLATION',
+  );
+
+  // Reusing the same idempotencyKey for the real trade succeeds because dryRun did not consume it.
+  const live = (await handleExecuteAndSend(config, sameChainArgs('preflight-1'))) as Record<string, any>;
+  assert.equal(live.status, 'completed');
+  assert.equal(wallet.sent.length, 2);
+});

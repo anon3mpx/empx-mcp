@@ -1,4 +1,4 @@
-// src/tools/v2Journey.ts
+// src/tools/v2/v2Journey.ts
 //
 // Two-order journeys (D04) and mesh coverage on the V2 API. v2 mode only.
 // A journey is a direct order when the economic policy accepts one, otherwise two
@@ -14,7 +14,7 @@ import { EmpxToolError } from '../../runtime/errors.js';
 import { buildV2ExecutionPlan } from '../../v2/domain/executionPlan.js';
 import { planAfterCommit } from '../../v2/domain/plan.js';
 import { humanAcceptanceFor } from '../../v2/domain/economicConsent.js';
-import { planStore, twoHopStore } from '../../v2/domain/planStore.js';
+import { activePlanStore, activeTwoHopStore } from '../../v2/domain/planStore.js';
 import { refuseAutonomousTwoOrder } from '../../autonomous/autonomous.js';
 import { blockedReasonGuide, describeMesh } from '../../v2/domain/meshView.js';
 import type { JourneyDetail } from '../../v2/clients/journeyClient.js';
@@ -65,7 +65,7 @@ export async function handleJourneyPlan(config: EmpxMcpConfig, args: Record<stri
           : 'No eligible route. meshCoverage shows which pairs have one.',
     };
   }
-  const journeyPlanId = twoHopStore.put({
+  const journeyPlanId = activeTwoHopStore().put({
     hop1: r.hop1,
     hop2Preview: r.hop2Preview,
     journey: r.journey,
@@ -87,7 +87,7 @@ export async function handleJourneyPlan(config: EmpxMcpConfig, args: Record<stri
 
 export async function handleJourneyCommit(config: EmpxMcpConfig, args: Record<string, unknown>) {
   refuseAutonomousTwoOrder(config, 'journeyCommit');
-  const stored = twoHopStore.get(String(args.journeyPlanId));
+  const stored = activeTwoHopStore().get(String(args.journeyPlanId));
   if (!stored)
     throw new EmpxToolError(
       'UNKNOWN_PLAN',
@@ -181,7 +181,7 @@ export async function handleJourneyRestartQuote(config: EmpxMcpConfig, args: Rec
 export async function handleJourneyAcceptNewTerms(config: EmpxMcpConfig, args: Record<string, unknown>) {
   refuseAutonomousTwoOrder(config, 'journeyAcceptNewTerms');
   const journeyId = String(args.journeyId);
-  const stored = planStore.get(String(args.planId));
+  const stored = activePlanStore().get(String(args.planId));
   if (!stored || stored.journeyId !== journeyId) {
     throw new EmpxToolError(
       'UNKNOWN_PLAN',

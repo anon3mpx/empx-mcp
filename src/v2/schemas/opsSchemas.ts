@@ -74,5 +74,11 @@ export const V2_OPS_TOOLS: Record<string, EmpxToolSchema> = {
     name: 'corridors',
     description: 'V2. Read deployment-supported corridors.',
     inputSchema: { type: 'object', additionalProperties: false, properties: {} },
+    outputSchema: {
+      type: 'object',
+      properties: {
+        corridors: { type: 'array', items: { type: 'object' } },
+      },
+    },
   },
 };

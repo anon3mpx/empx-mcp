@@ -1,4 +1,4 @@
-// src/v2/toolSchemas.ts
+// src/v2/schemas/toolSchemas.ts
 //
 // Tool schemas for the V2 API (v2 mode only; toolsets.ts hides them in v1).
 // Request fields follow empx-core/docs/integrators/openapi.yaml and the MCP
@@ -32,6 +32,13 @@ const V2_CORE_TOOLS: Record<string, EmpxToolSchema> = {
       },
       required: ['intentId', 'signedTransaction'],
     },
+    outputSchema: {
+      type: 'object',
+      properties: {
+        signature: { type: 'string' },
+        replayed: { type: 'boolean' },
+      },
+    },
   },
   priceTransfer: {
     name: 'priceTransfer',
@@ -51,6 +58,20 @@ const V2_CORE_TOOLS: Record<string, EmpxToolSchema> = {
         objective: transferProps.objective,
       },
       required: ['from', 'to'],
+    },
+    outputSchema: {
+      type: 'object',
+      properties: {
+        priceOnly: { type: 'boolean' },
+        rank: { type: 'integer' },
+        rails: { type: 'array', items: { type: 'string' } },
+        tier: { type: 'integer' },
+        terms: { type: 'object' },
+        economic: { type: ['object', 'null'] },
+        notes: { type: 'array', items: { type: 'string' } },
+        alternatives: { type: 'array', items: { type: 'object' } },
+        next: { type: 'string' },
+      },
     },
   },
   quoteTransfer: {
@@ -169,6 +190,14 @@ const V2_CORE_TOOLS: Record<string, EmpxToolSchema> = {
       },
       required: ['intentId', 'stepId', 'txHash'],
     },
+    outputSchema: {
+      type: 'object',
+      properties: {
+        accepted: { type: 'boolean' },
+        remaining: { type: 'array', items: { type: 'string' } },
+        message: { type: 'string' },
+      },
+    },
   },
 
   submitOrder: {
@@ -186,6 +215,13 @@ const V2_CORE_TOOLS: Record<string, EmpxToolSchema> = {
       },
       required: ['intentId', 'signature'],
     },
+    outputSchema: {
+      type: 'object',
+      properties: {
+        accepted: { type: 'boolean' },
+        state: { type: 'string' },
+      },
+    },
   },
 
   attachReference: {
@@ -196,6 +232,12 @@ const V2_CORE_TOOLS: Record<string, EmpxToolSchema> = {
       properties: { intentId: idField, reference: { type: 'string', minLength: 1, maxLength: 256 } },
       required: ['intentId', 'reference'],
     },
+    outputSchema: {
+      type: 'object',
+      properties: {
+        attached: { type: 'boolean' },
+      },
+    },
   },
 
   capabilities: {
@@ -204,6 +246,14 @@ const V2_CORE_TOOLS: Record<string, EmpxToolSchema> = {
       'V2. What can be planned right now, generated from executable evidence. Its `mesh` field is the same view ' +
       'meshCoverage returns.',
     inputSchema: { type: 'object', properties: {} },
+    outputSchema: {
+      type: 'object',
+      properties: {
+        chains: { type: 'array' },
+        rails: { type: 'array' },
+        mesh: { type: 'object' },
+      },
+    },
   },
 };
 

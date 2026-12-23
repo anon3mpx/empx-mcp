@@ -180,7 +180,7 @@ const LOCAL_TOOLS: Record<string, EmpxToolSchema> = {
   checkAllowance: withDescription(
     'checkAllowance',
     ((SWAP_TOOLS_ALL as Record<string, EmpxToolSchema>).checkAllowance?.description ?? 'Check ERC-20 allowance.') +
-      SKIP_PARTNER_POLICY,
+      ' Local RPC read via EMPX_RPC_MODE; call before sending approve steps from an executionPlan.',
   ),
   getApprovalCalldata: withDescription(
     'getApprovalCalldata',
@@ -282,30 +282,36 @@ const LOCAL_TOOLS: Record<string, EmpxToolSchema> = {
     name: 'findTokens',
     description:
       'START HERE when you know a token by SYMBOL but not by address. Resolves symbols to ' +
-      'addresses on a given chain and returns decimals, which every amount field needs. ' +
+      'addresses, CAIP-19 ids, and decimals on EVM chains (including Ethereum mainnet) and Solana mainnet. ' +
+      'Pass `chainId` (EVM integer) or `chain` (CAIP-2 such as "eip155:8453" or "solana" / "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp"). ' +
       'Call with no `query` to list the whole curated set for a chain. Each token carries a ' +
       "`role`: 'canonical-stable' is the chain's reference USD token, 'wrapped-native' is its " +
-      "WETH-equivalent, 'native' is the chain's own coin. " +
-      'IMPORTANT: token addresses are DIFFERENT on every chain — an address that works on one ' +
-      'chain will not resolve on another. Always look up per chain. Local SDK helper — skips Partner quota/policy.',
+      "WETH/wSOL-equivalent, 'native' is the chain's own coin. " +
+      'IMPORTANT: token addresses are DIFFERENT on every chain — always look up per chain.',
     inputSchema: {
       type: 'object',
       properties: {
-        chainId: chainIdSchema,
+        chainId: { ...chainIdSchema, description: 'EVM chain id (omit when using `chain`).' },
+        chain: {
+          type: 'string',
+          description: 'CAIP-2 chain id (e.g. "eip155:8453", "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp") or "solana".',
+        },
         query: {
           type: 'string',
           description:
-            "Symbol substring (e.g. 'USD' matches USDC and USDT) or a full 0x address. " +
+            "Symbol substring (e.g. 'USD' matches USDC and USDT), full 0x EVM address, or Solana mint address. " +
             'Omit to list every curated token on the chain.',
         },
       },
-      required: ['chainId'],
     },
     outputSchema: {
       type: 'object',
       properties: {
-        chainId: { type: 'integer' },
+        chainId: { type: ['integer', 'null'] },
+        caip2: { type: 'string' },
         chain: { type: 'string' },
+        count: { type: 'integer' },
+        query: { type: 'string' },
         tokens: { type: 'array', description: 'Full curated list (returned when no query given).' },
         matches: { type: 'array', description: 'Tokens matching the query.' },
         note: { type: 'string', description: 'Present when the result needs explaining.' },
@@ -316,18 +322,18 @@ const LOCAL_TOOLS: Record<string, EmpxToolSchema> = {
   listChains: {
     name: 'listChains',
     description:
-      'Supported chains in a COMPACT form — id, name, native currency, router, and the ' +
-      "chain's canonical stable and wrapped-native addresses. Pass `chainId` for one chain, " +
-      'or `full: true` only if you genuinely need the router ABIs (~218KB across 14 chains). ' +
-      'Local SDK helper — skips Partner quota/policy.',
+      'Supported chains in a COMPACT form — chainId, CAIP-2 id, name, native currency, router, and the ' +
+      "chain's canonical stable and wrapped-native addresses (includes EVM chains and Solana mainnet). " +
+      'Pass `chainId` or `chain` (CAIP-2 / "solana") for one chain, or `full: true` only if you genuinely need the EVM router ABIs (~218KB).',
     inputSchema: {
       type: 'object',
       properties: {
-        chainId: { ...chainIdSchema, description: 'Optional — return just this chain.' },
+        chainId: { ...chainIdSchema, description: 'Optional — return just this EVM chain.' },
+        chain: { type: 'string', description: 'Optional — CAIP-2 chain id, "solana", or chain name.' },
         full: {
           type: 'boolean',
           default: false,
-          description: 'Return the raw config including router ABI. Large. Rarely needed.',
+          description: 'Return the raw EVM SDK config including router ABI. Large. Rarely needed.',
         },
       },
     },
@@ -443,6 +449,12 @@ const LOCAL_TOOLS: Record<string, EmpxToolSchema> = {
           ...slippageBpsSchema,
           description: 'Required: no default is applied for you. Capped by EMPX_SIGNER_MAX_SLIPPAGE_BPS.',
         },
+        dryRun: {
+          type: 'boolean',
+          default: false,
+          description:
+            'When true, runs all guardrails, USD caps, V2 quote, and local router/calldata verification without committing, reserving spend, or broadcasting. Returns status "dry_run".',
+        },
       },
       required: ['from', 'to', 'idempotencyKey', 'slippageBps'],
     },
@@ -450,12 +462,17 @@ const LOCAL_TOOLS: Record<string, EmpxToolSchema> = {
       type: 'object',
       properties: {
         status: { type: 'string' },
+        dryRun: { type: 'boolean' },
         mode: { type: 'string' },
         wallet: { type: 'string' },
         usd: { type: 'number', description: 'Value counted against the spend caps.' },
+        remainingDailyUsd: { type: 'number' },
         intentId: { type: 'string', description: 'The V2 intent; track it with transferStatus.' },
         planId: { type: 'string' },
         minimumOut: { type: 'string', description: 'The enforced minimum output, base units.' },
+        expectedOut: { type: 'string' },
+        planExpiresAt: { type: 'integer' },
+        needsApproval: { type: 'boolean' },
         reported: {
           type: 'object',
           description: 'stepId -> whether the V2 API accepted the reported transaction.',

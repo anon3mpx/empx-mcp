@@ -31,6 +31,25 @@ test('RPC-unavailable is per-chain data, not a failed scan', async () => {
   const r = await handleScanBalances(config, args);
   assert.equal(r.chains[0]!.error, 'rpc-unavailable');
 });
+test('scanBalances expands chainIds into curated tokensByChain and defaults includeNative to true', async () => {
+  const h = installV2Fetch({ 'POST /v2/wallet/scan': { body: scan } });
+  restore = h.restore;
+  await handleScanBalances(config, { wallet: SENDER, chainIds: [8453, 1] });
+  const body = h.calls[0]!.body as { tokensByChain: Record<string, string[]>; includeNative: boolean };
+  assert.equal(body.includeNative, true);
+  assert.ok(body.tokensByChain['8453']!.some((a) => a.toLowerCase() === '0x833589fcd6edb6e08f4c7c32d4f71b54bda02913'));
+  assert.ok(body.tokensByChain['1']!.some((a) => a.toLowerCase() === '0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48'));
+  assert.equal('chainIds' in h.calls[0]!.body, false);
+
+  await assert.rejects(
+    handleScanBalances(config, { wallet: SENDER }),
+    (e) => toToolError(e).code === 'INVALID_ARGUMENTS',
+  );
+  await assert.rejects(
+    handleScanBalances(config, { ...args, chainIds: [8453] }),
+    (e) => toToolError(e).code === 'INVALID_ARGUMENTS',
+  );
+});
 test('liquidation uses the operator tier and omits unset slippage but preserves zero', async () => {
   const h = installV2Fetch({
     'POST /v2/wallet/liquidate/quote': {

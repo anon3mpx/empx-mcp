@@ -18,7 +18,8 @@ import { join } from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { createEmpxMcpServer } from './server.js';
-import { V2_SERVER_INSTRUCTIONS, V2_AUTONOMOUS_INSTRUCTIONS } from '../v2/instructions.js';
+import { buildV2ServerInstructions, V2_SERVER_INSTRUCTIONS, V2_AUTONOMOUS_INSTRUCTIONS } from '../v2/instructions.js';
+import { enabledToolNames } from '../config/toolsets.js';
 import { installFetchRecorder, testConfig } from '../test/testUtils.js';
 import { PROMPTS } from './prompts.js';
 import { parseToolsets } from '../config/toolsets.js';
@@ -37,9 +38,19 @@ async function connect(config = testConfig()): Promise<Client> {
 const WALLET = '0x1111111111111111111111111111111111111111';
 const INTENT_ID = `0x${'ab'.repeat(32)}`;
 
-test('initialize returns server instructions', async () => {
-  const client = await connect();
-  assert.equal(client.getInstructions(), V2_SERVER_INSTRUCTIONS);
+test('initialize returns dynamic server instructions matching enabled tools', async () => {
+  const cfg = testConfig();
+  const enabled = enabledToolNames(cfg, Object.keys(TOOL_SCHEMAS));
+  const client = await connect(cfg);
+  const inst = client.getInstructions()!;
+  assert.equal(inst, buildV2ServerInstructions(enabled));
+  // Default wallet mode excludes opt-in ramp and ops instructions.
+  assert.doesNotMatch(inst, /rampPrepareAction|registerWebhook/);
+
+  const coreClient = await connect(testConfig({ profile: 'core' }));
+  const coreInst = coreClient.getInstructions()!;
+  assert.doesNotMatch(coreInst, /journeyPlan|planBasket|beginBasket/);
+  assert.ok(coreInst.length < inst.length);
 });
 
 test('instructions only mention tools that exist', () => {
@@ -62,6 +73,7 @@ test('instructions only mention tools that exist', () => {
     'nextStep',
     'intentId',
     'stepId',
+    'dryRun',
   ]);
   const autonomous = V2_AUTONOMOUS_INSTRUCTIONS.match(/\b[a-z][a-zA-Z0-9]*[A-Z][a-zA-Z0-9]*\b/g) ?? [];
   for (const word of new Set([...mentioned, ...autonomous])) {

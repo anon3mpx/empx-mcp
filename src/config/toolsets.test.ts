@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { TOOLSETS, parseToolsets, enabledToolNames } from './toolsets.js';
+import { TOOLSETS, PROFILES, parseToolsets, parseProfile, enabledToolNames } from './toolsets.js';
 import { TOOL_SCHEMAS } from '../mcp/toolSchemas.js';
 import { loadConfig } from './config.js';
 import { testConfig } from '../test/testUtils.js';
@@ -93,4 +93,44 @@ test('ramp, localSwap and pricing require an explicit toolset opt-in', () => {
   }
   const opted = enabledToolNames(testConfig({ toolsets: parseToolsets('ramp,localSwap,pricing') }), ALL);
   assert.deepEqual([...opted].sort(), [...TOOLSETS.ramp, ...TOOLSETS.localSwap, ...TOOLSETS.pricing].sort());
+});
+
+test('checkAllowance is enabled by default in wallet toolset', () => {
+  assert.ok(TOOLSETS.wallet.includes('checkAllowance'));
+  assert.ok(enabledToolNames(testConfig(), ALL).has('checkAllowance'));
+});
+
+test('EMPX_PROFILE selects preset toolsets and rejects unknown or conflicting configs', () => {
+  const env = {
+    EMPX_API_KEY: 'k',
+    EMPX_RPC_MODE: 'private',
+    EMPX_RPC_URL: 'http://rpc',
+    EMPX_V2_API_URL: 'https://v2.example',
+    EMPX_MAX_TIER: '2',
+  };
+  assert.equal(parseProfile('core'), 'core');
+  assert.throws(() => parseProfile('bogus'), /unknown profile/);
+  assert.throws(
+    () => loadConfig({ ...env, EMPX_PROFILE: 'core', EMPX_TOOLSETS: 'swap' }),
+    /cannot be combined with EMPX_TOOLSETS/,
+  );
+
+  const coreCfg = loadConfig({ ...env, EMPX_PROFILE: 'core' });
+  const coreTools = enabledToolNames(coreCfg, ALL);
+  for (const t of [...TOOLSETS.swap, ...TOOLSETS.discovery]) assert.ok(coreTools.has(t), t);
+  assert.ok(coreTools.has('checkAllowance'));
+  for (const t of [...TOOLSETS.basket, ...TOOLSETS.journey, ...TOOLSETS.ramp, ...TOOLSETS.ops]) {
+    assert.equal(coreTools.has(t), false, `${t} excluded from core profile`);
+  }
+
+  const roCfg = loadConfig({ ...env, EMPX_PROFILE: 'readonly' });
+  assert.equal(roCfg.readOnly, true);
+  assert.equal(enabledToolNames(roCfg, ALL).has('commitTransfer'), false);
+
+  const opsCfg = loadConfig({ ...env, EMPX_PROFILE: 'ops' });
+  const opsTools = enabledToolNames(opsCfg, ALL);
+  for (const t of [...TOOLSETS.ops, ...TOOLSETS.discovery]) assert.ok(opsTools.has(t), t);
+  assert.equal(opsTools.has('commitTransfer'), false);
+
+  assert.ok(Object.keys(PROFILES).includes('full'));
 });

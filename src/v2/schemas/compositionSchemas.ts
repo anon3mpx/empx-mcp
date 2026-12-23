@@ -17,6 +17,15 @@ export const V2_COMPOSITION_TOOLS: Record<string, EmpxToolSchema> = {
       },
       required: ['planId', 'gasPlanId'],
     },
+    outputSchema: {
+      type: 'object',
+      properties: {
+        compositionId: { type: 'string' },
+        replayed: { type: 'boolean' },
+        primary: { type: 'object' },
+        gas: { type: ['object', 'null'] },
+      },
+    },
   },
   compositionStatus: {
     name: 'compositionStatus',
@@ -27,6 +36,15 @@ export const V2_COMPOSITION_TOOLS: Record<string, EmpxToolSchema> = {
       additionalProperties: false,
       properties: { compositionId: idField },
       required: ['compositionId'],
+    },
+    outputSchema: {
+      type: 'object',
+      properties: {
+        compositionId: { type: 'string' },
+        state: { type: 'string' },
+        primary: { type: 'object' },
+        gas: {},
+      },
     },
   },
 };

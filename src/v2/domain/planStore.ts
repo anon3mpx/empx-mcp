@@ -1,10 +1,11 @@
-// src/v2/planStore.ts
+// src/v2/domain/planStore.ts
 //
 // Plans live here between quoteTransfer and commitTransfer. The agent holds only
 // a planId, so it can never alter what is committed: commit sends the stored
-// plan and the stored journey exactly as the API returned them. In memory and per
-// process, like the MCP server in empx-core (packages/mcp/src/tools.ts PlanStore):
-// a restart forgets plans and the agent must quote again.
+// plan and the stored journey exactly as the API returned them. Scoped per
+// createEmpxMcpServer instance via AsyncLocalStorage (falling back to the
+// module default when handlers are called directly in unit tests).
+import { AsyncLocalStorage } from 'node:async_hooks';
 import type { WirePlan } from './plan.js';
 import type { WireJourneyQuote } from './journeyQuote.js';
 
@@ -99,3 +100,36 @@ export class TwoHopStore {
 }
 
 export const twoHopStore = new TwoHopStore();
+export const defaultRampActionStore = new Map<string, unknown>();
+
+export interface SessionStores {
+  plans: PlanStore;
+  twoHops: TwoHopStore;
+  rampActions: Map<string, unknown>;
+}
+
+export function createSessionStores(): SessionStores {
+  return {
+    plans: new PlanStore(),
+    twoHops: new TwoHopStore(),
+    rampActions: new Map<string, unknown>(),
+  };
+}
+
+const sessionStoreContext = new AsyncLocalStorage<SessionStores>();
+
+export function runWithSessionStores<T>(stores: SessionStores, fn: () => T): T {
+  return sessionStoreContext.run(stores, fn);
+}
+
+export function activePlanStore(): PlanStore {
+  return sessionStoreContext.getStore()?.plans ?? planStore;
+}
+
+export function activeTwoHopStore(): TwoHopStore {
+  return sessionStoreContext.getStore()?.twoHops ?? twoHopStore;
+}
+
+export function activeRampActionStore<T>(): Map<string, T> {
+  return (sessionStoreContext.getStore()?.rampActions ?? defaultRampActionStore) as Map<string, T>;
+}

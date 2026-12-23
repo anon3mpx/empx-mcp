@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.5.0 - 2026-12-23
+
+### Added
+
+- **Named surface profiles (`EMPX_PROFILE`):** `full` (default), `core` (lean single-transfer surface), `readonly`, and `ops`.
+- **CLI preflight (`empx-mcp --doctor` / `--json`):** Read-only diagnostics for config, V2 `/health`, authenticated `/v2/capabilities`, RPC reachability, and autonomous wallet/guardrail readiness.
+- **Autonomous `executeAndSend({ dryRun: true })`:** Runs all guardrails, USD cap checks, V2 quote, and local router/calldata verification without committing, reserving spend, broadcasting, or consuming `idempotencyKey`.
+- **Formatted `terms.display` amounts:** Human-readable decimal strings alongside raw integer units on `priceTransfer`, `quoteTransfer`, `commitTransfer`, and `journeyPlan` (including alternatives).
+- **Multi-chain static discovery:** `listChains` and `findTokens` now include Solana mainnet (`solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp`) and Ethereum mainnet (`eip155:1`), emit CAIP-19 asset IDs, and resolve curated EVM tokens instantaneously without cold RPC round-trips.
+- **Ergonomic `scanBalances`:** Accepts `chainIds` to automatically scan curated tokens and native coins per chain (in addition to explicit `tokensByChain`).
+- **Core V2 `outputSchema` & `resource_link` blocks:** Expanded `structuredContent` schemas across core V2 tools and attached `resource_link` blocks (`empx://transfers/...`, `empx://journeys/...`, `empx://baskets/...`, `empx://compositions/...`) on stateful tool results.
+
+### Changed
+
+- **Dynamic server instructions:** Wallet-mode instructions are composed from enabled toolsets instead of shipping disabled opt-in guidance on every session.
+- **`checkAllowance` enabled by default:** Moved from opt-in `localSwap` to default `wallet` so `executionPlan` approval checks work out of the box.
+- **Per-server store isolation:** `PlanStore`, `TwoHopStore`, and `RampActionStore` are now scoped per `createEmpxMcpServer` instance via `AsyncLocalStorage` (with `createSessionStores` exported for embedders).
+
 ## 0.4.0 - 2026-12-07
 
 ### Removed (breaking)

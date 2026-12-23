@@ -1,4 +1,4 @@
-// src/tools/v2Common.ts
+// src/tools/v2/v2Common.ts
 //
 // Pieces shared by the V2 tools: the client factory (a test seam), the operator's
 // trust ceiling, the user-facing terms of a journey, and how a checked quote
@@ -9,7 +9,7 @@ import type { EmpxMcpConfig, MaxTier } from '../../config/config.js';
 import { EmpxToolError } from '../../runtime/errors.js';
 import { toAssetId } from '../../runtime/caip.js';
 import { createV2Client, type V2Client } from '../../v2/clients/client.js';
-import { planStore } from '../../v2/domain/planStore.js';
+import { activePlanStore } from '../../v2/domain/planStore.js';
 import type { V2QuoteRequest, V2QuoteResponse, V2RankedQuote } from '../../v2/domain/quoteWire.js';
 import type { WireJourneyQuote } from '../../v2/domain/journeyQuote.js';
 import { requireExplicitSlippage } from '../../autonomous/autonomous.js';
@@ -50,6 +50,12 @@ export function maxTierOf(config: EmpxMcpConfig): MaxTier {
   return config.maxTier;
 }
 
+/** Formats a raw base-unit integer string as a clean human-readable decimal string (e.g. "100000000" / 6 -> "100"). */
+export function formatDecimalAmount(amount: string, decimals: number): string {
+  const formatted = formatUnits(amount, decimals);
+  return formatted.includes('.') ? formatted.replace(/\.?0+$/, '') || '0' : formatted;
+}
+
 /** The money terms the user must see before anything is committed. Always the same facts. */
 export function termsOf(j: WireJourneyQuote) {
   return {
@@ -57,6 +63,11 @@ export function termsOf(j: WireJourneyQuote) {
     input: j.input,
     expectedOutput: j.expectedOutput,
     minimumOutput: j.minimumOutput,
+    display: {
+      input: formatDecimalAmount(j.input.amount, j.input.decimals),
+      expectedOutput: formatDecimalAmount(j.expectedOutput.amount, j.expectedOutput.decimals),
+      minimumOutput: j.minimumOutput ? formatDecimalAmount(j.minimumOutput.amount, j.minimumOutput.decimals) : null,
+    },
     outputGuarantee: j.outputGuarantee,
     minimumBasis: j.minimumBasis,
     fallback: j.fallback,
@@ -125,6 +136,7 @@ function alternativeOf(o: V2RankedQuote, planId: string) {
     outputGuarantee: t.outputGuarantee,
     expectedOutput: t.expectedOutput,
     minimumOutput: t.minimumOutput,
+    display: t.display,
     slippage: t.slippage,
     economic: o.journey.assessment,
   };
@@ -149,7 +161,7 @@ export function presentOffers(
     .filter((x) => (x.plan?.guarantee.tier ?? x.journey.tier) <= maxTier)
     .map((x) => ({
       planId: x.plan
-        ? planStore.put(x.plan, x.journey, o.sender, o.journeyId, {
+        ? activePlanStore().put(x.plan, x.journey, o.sender, o.journeyId, {
             role: 'primary',
             quoteBatch,
             withheld: true,
@@ -209,7 +221,11 @@ export function presentOffers(
   }
   const offers = within.map((x) => ({
     offer: x,
-    planId: planStore.put(x.plan, x.journey, o.sender, o.journeyId, { role: 'primary', quoteBatch, restrictedCaller }),
+    planId: activePlanStore().put(x.plan, x.journey, o.sender, o.journeyId, {
+      role: 'primary',
+      quoteBatch,
+      restrictedCaller,
+    }),
   }));
   const [best, ...rest] = offers as [(typeof offers)[number], ...typeof offers];
   const j = best.offer.journey;
@@ -223,7 +239,7 @@ export function presentOffers(
   const gas = r.gasTopUp && r.gasTopUp.offer.plan.guarantee.tier <= maxTier ? r.gasTopUp : undefined;
   const gasTopUp = gas
     ? {
-        planId: planStore.put(gas.offer.plan, gas.offer.journey, o.sender, o.journeyId, {
+        planId: activePlanStore().put(gas.offer.plan, gas.offer.journey, o.sender, o.journeyId, {
           role: 'gasTopUp',
           quoteBatch,
           restrictedCaller,

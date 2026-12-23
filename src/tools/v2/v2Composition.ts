@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import type { EmpxMcpConfig } from '../../config/config.js';
 import { EmpxToolError } from '../../runtime/errors.js';
 import { chainOfAsset, parseCaip19 } from '../../runtime/caip.js';
-import { planStore } from '../../v2/domain/planStore.js';
+import { activePlanStore } from '../../v2/domain/planStore.js';
 import { humanAcceptanceFor } from '../../v2/domain/economicConsent.js';
 import { refuseAutonomousCrossChain } from '../../autonomous/autonomous.js';
 import { buildV2ExecutionPlan } from '../../v2/domain/executionPlan.js';
@@ -13,8 +13,8 @@ import type { StoredPlan } from '../../v2/domain/planStore.js';
 
 export async function handleCommitTransferWithGas(config: EmpxMcpConfig, args: Record<string, unknown>) {
   refuseAutonomousCrossChain(config, 'commitTransferWithGas');
-  const p = planStore.get(String(args.planId)),
-    g = planStore.get(String(args.gasPlanId));
+  const p = activePlanStore().get(String(args.planId)),
+    g = activePlanStore().get(String(args.gasPlanId));
   if (!p || !g)
     throw new EmpxToolError(
       'UNKNOWN_PLAN',

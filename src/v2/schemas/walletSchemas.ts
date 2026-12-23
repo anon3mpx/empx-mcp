@@ -16,12 +16,29 @@ export const V2_WALLET_TOOLS: Record<string, EmpxToolSchema> = {
   scanBalances: {
     name: 'scanBalances',
     description:
-      'V2. Scan caller-supplied EVM token balances: up to 10 chains, 50 tokens per chain, 200 total. Per-chain RPC and unreadable-token errors remain visible.',
+      'V2. Scan EVM token balances across up to 10 chains (50 tokens per chain, 200 total). Pass either explicit `tokensByChain` or `chainIds` (which automatically scans each chain’s curated tokens and native coin). Per-chain RPC and unreadable-token errors remain visible.',
     inputSchema: {
       type: 'object',
       additionalProperties: false,
-      properties: scanProps,
-      required: ['wallet', 'tokensByChain'],
+      properties: {
+        ...scanProps,
+        chainIds: {
+          type: 'array',
+          minItems: 1,
+          maxItems: 10,
+          items: { type: 'integer', minimum: 1 },
+          description:
+            'Convenience alternative to tokensByChain: scans curated ERC-20 tokens (and native coin) on these EVM chains.',
+        },
+      },
+      required: ['wallet'],
+    },
+    outputSchema: {
+      type: 'object',
+      properties: {
+        wallet: { type: 'string' },
+        chains: { type: 'array', items: { type: 'object' } },
+      },
     },
   },
   solanaBalance: {
@@ -42,6 +59,14 @@ export const V2_WALLET_TOOLS: Record<string, EmpxToolSchema> = {
       },
       required: ['wallet', 'asset'],
     },
+    outputSchema: {
+      type: 'object',
+      properties: {
+        asset: { type: 'string' },
+        amount: { type: 'string' },
+        decimals: { type: ['integer', 'null'] },
+      },
+    },
   },
   quoteLiquidation: {
     name: 'quoteLiquidation',
@@ -60,6 +85,16 @@ export const V2_WALLET_TOOLS: Record<string, EmpxToolSchema> = {
         idempotencyKey,
       },
       required: ['wallet', 'tokensByChain', 'target', 'idempotencyKey'],
+    },
+    outputSchema: {
+      type: 'object',
+      properties: {
+        scan: { type: 'object' },
+        basket: { type: ['object', 'null'] },
+        basketId: { type: ['string', 'null'] },
+        skipped: { type: 'array', items: { type: 'object' } },
+        next: { type: 'string' },
+      },
     },
   },
 };

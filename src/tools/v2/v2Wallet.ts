@@ -5,9 +5,14 @@ import { toAssetId } from '../../runtime/caip.js';
 import { requireExplicitSlippage } from '../../autonomous/autonomous.js';
 import { V2_WALLET_TOOLS } from '../../v2/schemas/walletSchemas.js';
 import type { ScanRequest, LiquidationRequest } from '../../v2/clients/walletClient.js';
+import { curatedEvmTokenAddresses } from '../local/discovery.js';
 import { makeClient, maxTierOf } from './v2Common.js';
 const ajv = new Ajv({ strict: false, allErrors: true });
-const scanArgs = ajv.compile<ScanRequest>(V2_WALLET_TOOLS.scanBalances!.inputSchema);
+type ScanToolArgs = Omit<ScanRequest, 'tokensByChain'> & {
+  tokensByChain?: Record<string, string[]>;
+  chainIds?: number[];
+};
+const scanArgs = ajv.compile<ScanToolArgs>(V2_WALLET_TOOLS.scanBalances!.inputSchema);
 type LiquidationArgs = Omit<LiquidationRequest, 'maxTier'> & { idempotencyKey: string };
 const liquidationArgs = ajv.compile<LiquidationArgs>(V2_WALLET_TOOLS.quoteLiquidation!.inputSchema);
 const solanaArgs = ajv.compile<{ wallet: string; asset: string }>(V2_WALLET_TOOLS.solanaBalance!.inputSchema);
@@ -17,8 +22,31 @@ function checkTotal(tokens: Record<string, string[]>) {
 }
 export async function handleScanBalances(config: EmpxMcpConfig, args: Record<string, unknown>) {
   if (!scanArgs(args)) throw new EmpxToolError('INVALID_ARGUMENTS', ajv.errorsText(scanArgs.errors));
-  checkTotal(args.tokensByChain);
-  return makeClient(config).wallet.scan(args);
+  const { chainIds, tokensByChain: explicit, ...rest } = args;
+  let tokensByChain = explicit;
+  let includeNative = rest.includeNative;
+  if (chainIds && explicit) {
+    throw new EmpxToolError('INVALID_ARGUMENTS', 'Pass either tokensByChain or chainIds, not both.');
+  }
+  if (!tokensByChain) {
+    if (!chainIds || chainIds.length === 0) {
+      throw new EmpxToolError('INVALID_ARGUMENTS', 'Either tokensByChain or chainIds is required.');
+    }
+    const uniqueChains = [...new Set(chainIds)];
+    if (uniqueChains.length > 10) {
+      throw new EmpxToolError('INVALID_ARGUMENTS', 'At most 10 chains may be scanned.');
+    }
+    tokensByChain = Object.fromEntries(
+      uniqueChains.map((id) => [String(id), curatedEvmTokenAddresses(id).slice(0, 50)]),
+    );
+    if (includeNative === undefined) includeNative = true;
+  }
+  checkTotal(tokensByChain);
+  return makeClient(config).wallet.scan({
+    ...rest,
+    tokensByChain,
+    ...(includeNative !== undefined ? { includeNative } : {}),
+  });
 }
 export async function handleSolanaBalance(config: EmpxMcpConfig, args: Record<string, unknown>) {
   if (!solanaArgs(args)) throw new EmpxToolError('INVALID_ARGUMENTS', ajv.errorsText(solanaArgs.errors));
